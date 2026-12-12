@@ -128,7 +128,7 @@ def test_residual_reconstructible_degrades_on_out_of_range_meta_capability():
             [_v3_assignment("vmc_prev_reduce_variance_prob", "percent_reduction", cap=85.0)],
         )
     ]
-    reconstructible, mults = _residual_reconstructible(snap)
+    reconstructible, mults, _reason = _residual_reconstructible(snap, routing_current=True)
     assert reconstructible is False
     assert mults is None
 
@@ -209,7 +209,10 @@ from fair_cam.risk_engine.control_aware import (  # noqa: E402
     _NODE_KEYS,
     _group_comp_to_node_multipliers,
 )
-from fair_cam.risk_engine.group_composition import compose_groups  # noqa: E402
+from fair_cam.risk_engine.group_composition import (  # noqa: E402
+    build_composition_provenance,
+    compose_groups,
+)
 
 from idraa.services.verification_workbook import composed_node_multipliers  # noqa: E402
 
@@ -606,6 +609,7 @@ def _risk_dict(ale):
 
 def _sim_results():
     return {
+        "composition_provenance": build_composition_provenance(),
         "base_risk": _risk_dict(1_000_000.0),
         "residual_risk": _risk_dict(400_000.0),
         "cost_summary": {
@@ -1517,6 +1521,7 @@ def _make_aggregate_let_run(*, mc_iterations=10, include_nonrecon=True, with_tai
         for i in range(n_scen)
     ]
     sim_results = {
+        "composition_provenance": build_composition_provenance(),
         "per_scenario": per_scenario,
         "cost_summary": {
             "total_annual_cost": 100_000.0,
@@ -1977,6 +1982,7 @@ def test_aggregate_let_collect_availability_threads_per_scenario_effect():
         aggregate_control_ids_per_scenario=None,  # full universe for all scenarios
         scenario_inputs_snapshot={"scenarios": [avail_input, conf_input]},
         simulation_results={
+            "composition_provenance": build_composition_provenance(),
             "per_scenario": per_scenario,
             "n_scenarios": 2,
             "n_simulations": 10,
@@ -3137,7 +3143,7 @@ def test_controls_sheet_derived_row_without_a_source_shows_no_numbers():
     buf = io.BytesIO()
     wb = xlsxwriter.Workbook(buf, {"in_memory": True})
     ws = wb.add_worksheet("Controls")
-    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb))
+    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb), routing_current=True)
     wb.close()
     sheet = openpyxl.load_workbook(io.BytesIO(buf.getvalue()))["Controls"]
     row = _sheet_row_with(sheet, "derived (source unavailable)")
@@ -3255,7 +3261,7 @@ def test_controls_sheet_defaults_a_missing_coverage_or_reliability_to_one():
     buf = io.BytesIO()
     wb = xlsxwriter.Workbook(buf, {"in_memory": True})
     ws = wb.add_worksheet("Controls")
-    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb))
+    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb), routing_current=True)
     wb.close()
     sheet = openpyxl.load_workbook(io.BytesIO(buf.getvalue()))["Controls"]
     assert _sheet_row_with(sheet, "lec_prev_resistance — ")[1:5] == ("probability", 0.75, 1, 1)

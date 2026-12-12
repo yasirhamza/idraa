@@ -228,30 +228,92 @@ _FAIL_LOUD_TEXT = (
 )
 
 
+_PREDATES_ROUTING_TEXT = (
+    "run predates per-function prevention routing; re-run to rebuild the residual"
+)
+
+# The three prevention sub-functions, matched by exact string equality.
+_PREVENTION_SUB_FUNCTIONS: frozenset[str] = frozenset(
+    {"lec_prev_avoidance", "lec_prev_deterrence", "lec_prev_resistance"}
+)
+
+# Cause shown for a non-reconstructible scenario that is not the predates-routing case.
+_LEGACY_OR_DRIFT_CAUSE = "legacy/non-V3 snapshot, unit-table drift or non-scalable input"
+
+
+def run_is_routing_current(composition_provenance: object) -> bool:
+    """True iff the stored ``composition_provenance`` is a list holding a dict whose
+    ``"group"`` is ``"lec_prevention_threat_event"`` (the entry a run made under the
+    per-function prevention routing carries). Any other shape is False; never raises."""
+    if not isinstance(composition_provenance, list):
+        return False
+    return any(
+        isinstance(entry, dict) and entry.get("group") == "lec_prevention_threat_event"
+        for entry in composition_provenance
+    )
+
+
+def snapshot_has_prevention(controls_snapshot: object) -> bool:
+    """True iff any assignment's ``sub_function`` is one of the three prevention
+    names (exact match). Tolerates any malformed shape; never raises."""
+    if not isinstance(controls_snapshot, list):
+        return False
+    for ctrl in controls_snapshot:
+        if not isinstance(ctrl, dict):
+            continue
+        assignments = ctrl.get("assignments")
+        if not isinstance(assignments, list):
+            continue
+        for asn in assignments:
+            if not isinstance(asn, dict):
+                continue
+            sf = asn.get("sub_function")
+            if isinstance(sf, str) and sf in _PREVENTION_SUB_FUNCTIONS:
+                return True
+    return False
+
+
+def _routing_current_of(run: Any) -> bool:
+    """Routing-current flag of a run, from its stored composition provenance."""
+    return run_is_routing_current(
+        (getattr(run, "simulation_results", None) or {}).get("composition_provenance")
+    )
+
+
 def _residual_reconstructible(
     controls_snapshot: list[dict[str, Any]],
     *,
+    routing_current: bool,
     availability_self_detection: bool = False,
-) -> tuple[bool, dict[str, float] | None]:
-    """Return (reconstructible, composed_mults). True only when the snapshot
+) -> tuple[bool, dict[str, float] | None, str | None]:
+    """Return (reconstructible, composed_mults, reason). True only when the snapshot
     recomposes via compose_groups (no LegacySnapshotError / ValueError /
     RuntimeError -- Final-Sec-1, #439) AND the unit table has not drifted. On
     True, composed_mults carries the engine canonical node keys +
     currency_subtractor_total. No controls -> trivially reconstructible identity
-    (base==residual; mults all 1.0, subtractor 0.0).
+    (base==residual; mults all 1.0, subtractor 0.0). When not reconstructible,
+    ``reason`` is the text to show: ``_PREDATES_ROUTING_TEXT`` for a run made before the
+    per-function prevention routing that carries a prevention control (checked after
+    drift, so drift keeps its reason), else ``_FAIL_LOUD_TEXT``; None when True.
 
     ``availability_self_detection`` — forwarded into ``composed_node_multipliers``
     so the workbook residual matches the engine's treatment of the scenario's effect."""
     if not controls_snapshot:
-        return True, {
-            "threat_event_frequency": 1.0,
-            "vulnerability": 1.0,
-            "primary_loss": 1.0,
-            "secondary_loss": 1.0,
-            "currency_subtractor_total": 0.0,
-        }
+        return (
+            True,
+            {
+                "threat_event_frequency": 1.0,
+                "vulnerability": 1.0,
+                "primary_loss": 1.0,
+                "secondary_loss": 1.0,
+                "currency_subtractor_total": 0.0,
+            },
+            None,
+        )
     if unit_table_has_drifted(controls_snapshot):
-        return False, None
+        return False, None, _FAIL_LOUD_TEXT
+    if not routing_current and snapshot_has_prevention(controls_snapshot):
+        return False, None, _PREDATES_ROUTING_TEXT
     try:
         mults = composed_node_multipliers(
             controls_snapshot, availability_self_detection=availability_self_detection
@@ -265,8 +327,8 @@ def _residual_reconstructible(
         # and trip one of those guards on recompose. Degrade to the existing
         # "not reconstructible" path rather than 500ing the workbook download
         # — this is a display-fallback boundary, not a data-integrity guard.
-        return False, None
-    return True, mults
+        return False, None, _FAIL_LOUD_TEXT
+    return True, mults, None
 
 
 def _norm_dist(dist: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -375,6 +437,8 @@ def _documentation_lines(
     max_n: int | None = None,
     aggregate_total_max: int | None = None,
     mc_iterations_max: int | None = None,
+    reason: str | None = None,
+    partial: bool = False,
 ) -> list[str]:
     """Build the Documentation sheet prose lines (PURE — no writer dependency).
 
@@ -397,15 +461,29 @@ def _documentation_lines(
     n_txt = str(max_n) if max_n is not None else "the configured cap"
     agg_txt = str(aggregate_total_max) if aggregate_total_max is not None else "the configured cap"
     mc_max_txt = f"{mc_iterations_max:,}" if mc_iterations_max is not None else "100,000"
-    comp_result = "FAITHFUL" if reconstructible else "DEGRADED"
-    comp_detail = (
-        "the residual block was re-derived from the frozen control snapshot and "
-        "matches what the engine applied"
-        if reconstructible
-        else "the residual block could NOT be re-derived (legacy/non-V3 snapshot "
-        "or the fair_cam unit table drifted since execution); the App residual "
-        "value is shown instead of an in-Excel residual MC"
-    )
+    comp_result = "FAITHFUL" if reconstructible and not partial else "DEGRADED"
+    if partial:
+        comp_detail = (
+            f"one or more scenarios could not be re-derived ({reason}); they are "
+            "listed summary-only on the Aggregate sheet and excluded from the "
+            "residual roll-up"
+        )
+    elif reconstructible:
+        comp_detail = (
+            "the residual block was re-derived from the frozen control snapshot and "
+            "matches what the engine applied"
+        )
+    elif reason == _PREDATES_ROUTING_TEXT:
+        comp_detail = (
+            f"the residual block could NOT be re-derived ({_PREDATES_ROUTING_TEXT}); "
+            "the App residual value is shown instead of an in-Excel residual MC"
+        )
+    else:
+        comp_detail = (
+            "the residual block could NOT be re-derived (legacy/non-V3 snapshot "
+            "or the fair_cam unit table drifted since execution); the App residual "
+            "value is shown instead of an in-Excel residual MC"
+        )
 
     lines: list[str] = [
         "Documentation",
@@ -466,7 +544,11 @@ def _documentation_lines(
         "specifically the tau operational-effectiveness table AND the "
         "GROUP_NODE_MAPPING group->node weights. If the unit table has drifted, or "
         "the snapshot predates the recompose-ready V3 shape (a legacy V1/V2 run), "
-        "the residual block degrades and shows the App residual value instead.",
+        "or the run was made before prevention controls were routed per "
+        "function (Avoidance and Deterrence act on Threat Event Frequency, Resistance "
+        "on Vulnerability) and carries a prevention control, the residual block "
+        "degrades and shows the App residual value instead, with the reason stated "
+        "in the residual block and on this sheet.",
         "",
         "COMMON RANDOM NUMBERS (CRN) — base and residual share the SAME draws",
         "Inside each LET, base and residual reuse the SAME RANDARRAY uniform "
@@ -574,8 +656,9 @@ def _documentation_lines(
         f"independence. For tightly-coupled scenarios, model them as a single scenario.",
         "",
         "5. UNIT-TABLE DRIFT & LEGACY FALLBACKS. If the fair_cam unit table has "
-        "drifted since this run executed, or the snapshot is a legacy/non-V3 shape, "
-        "the residual cannot be faithfully re-derived; those scenarios fall back to "
+        "drifted since this run executed, the snapshot is a legacy/non-V3 shape, or "
+        "the run predates per-function prevention routing and carries a prevention "
+        "control, the residual cannot be faithfully re-derived; those scenarios fall back to "
         "the App residual value (labeled in the sheet) rather than emitting a wrong "
         "in-Excel residual. The base column is always the fully-independent re-run.",
     ]
@@ -1092,6 +1175,7 @@ def build_single_run_let_sheet(
     sim_results: dict[str, Any],
     reconstructible: bool,
     mults: dict[str, float] | None,
+    reason: str | None,
     n: int,
     capped: bool,
     mc_iterations: int,
@@ -1222,7 +1306,7 @@ def build_single_run_let_sheet(
         ):
             rows.row([mlabel, (float(mults[mk]), styles.multiplier)])
     else:
-        rows.row([(_FAIL_LOUD_TEXT, styles.note_muted)])
+        rows.row([(reason or _FAIL_LOUD_TEXT, styles.note_muted)])
 
     rows.blank()
     rows.row(["App (fair_cam) stored summary:"])
@@ -1297,7 +1381,8 @@ def build_single_run_let_sheet(
         for _ in range(n_stats - 1):
             rows.blank()
     else:
-        rows.row([(_FAIL_LOUD_TEXT, styles.note_muted)])
+        # ``reason`` is None when a reconstructible run's LET formula failed to build.
+        rows.row([(reason or _FAIL_LOUD_TEXT, styles.note_muted)])
         let_ok = False
 
     # --- Worked example (Task 4): explicit per-row scalar sampling -> base loss
@@ -1442,6 +1527,8 @@ def _write_let_documentation_sheet(
     max_n: int,
     aggregate_total_max: int | None = None,
     mc_iterations_max: int | None = None,
+    reason: str | None = None,
+    partial: bool = False,
     styles: _Styles,
 ) -> None:
     """Write the Documentation sheet for the LET workbook via xlsxwriter.
@@ -1465,6 +1552,8 @@ def _write_let_documentation_sheet(
             max_n=max_n,
             aggregate_total_max=aggregate_total_max,
             mc_iterations_max=mc_iterations_max,
+            reason=reason,
+            partial=partial,
         )
     )
 
@@ -1509,6 +1598,7 @@ def _write_controls_sheet(
     combined_effect_hint: str = "the MC sheet INPUTS section",
     scope_note: str = _SCOPE_NOTE_SINGLE,
     help_base_url: str = "",
+    routing_current: bool,
 ) -> None:
     """Write the Control Audit sheet (Task 6 / issue #419).
 
@@ -1798,12 +1888,21 @@ def _write_controls_sheet(
         )
 
         any_opeff_formula = False
+        # A prevention assignment of a run made before the per-function routing is not
+        # routed through the live table (that would show node effects the run never
+        # applied): it gets one note row here and none in the Low/Typical/High block.
+        has_routing_note = False
         for ac in asn_cells:
             sf_str = ac["sf"]
             try:
                 sf_enum = FairCamSubFunction(sf_str)
             except ValueError:
                 rows.row([(f"  {sf_str}: unknown sub-function slug — skipped", styles.note_muted)])
+                continue
+
+            if not routing_current and sf_str in _PREVENTION_SUB_FUNCTIONS:
+                rows.row([(f"  {sf_str}: {_PREDATES_ROUTING_TEXT}", styles.note_muted)])
+                has_routing_note = True
                 continue
 
             unit_enum = SUB_FUNCTION_UNITS.get(sf_enum)
@@ -1900,7 +1999,7 @@ def _write_controls_sheet(
                 ws.write_formula(formula_row1 - 1, 2, let_formula, styles.multiplier)
                 any_opeff_formula = True
 
-        if not any_opeff_formula:
+        if not any_opeff_formula and not has_routing_note:
             rows.row(
                 [
                     (
@@ -1955,6 +2054,8 @@ def _write_controls_sheet(
                     sf_enum = FairCamSubFunction(sf_str)
                 except ValueError:
                     continue
+                if not routing_current and sf_str in _PREVENTION_SUB_FUNCTIONS:
+                    continue  # noted in Block 2; no routed band formula for an old run
                 unit_enum = SUB_FUNCTION_UNITS.get(sf_enum)
                 if unit_enum in (UnitType.CURRENCY, UnitType.ELAPSED_TIME):
                     continue
@@ -1991,7 +2092,7 @@ def _write_controls_sheet(
                     ws.write_formula(ep_row1 - 1, 3, high_let, styles.multiplier)
                     any_ep_row = True
 
-            if not any_ep_row:
+            if not any_ep_row and not has_routing_note:
                 rows.row([("(No PROBABILITY assignments with node targets.)", styles.note_muted)])
         else:
             rows.row([("Band-endpoint sensitivity unavailable.", styles.note_muted)])
@@ -2155,8 +2256,10 @@ def build_single_run_let_workbook(run: Any, org: Any, *, base_url: str = "") -> 
     scenarios = sis.get("scenarios") or []
     scenario = scenarios[0] if scenarios else {}
 
-    reconstructible, mults = _residual_reconstructible(
+    routing_current = _routing_current_of(run)
+    reconstructible, mults, reason = _residual_reconstructible(
         _per_scenario_controls_snapshot(run, controls_snapshot, str(run.scenario_id)),
+        routing_current=routing_current,
         availability_self_detection=(scenario.get("effect") == "availability"),
     )
 
@@ -2183,6 +2286,7 @@ def build_single_run_let_workbook(run: Any, org: Any, *, base_url: str = "") -> 
         sim_results=sim_results,
         reconstructible=reconstructible,
         mults=mults,
+        reason=reason,
         n=n,
         capped=capped,
         mc_iterations=mc_iterations,
@@ -2193,6 +2297,7 @@ def build_single_run_let_workbook(run: Any, org: Any, *, base_url: str = "") -> 
         doc_ws,
         run=run,
         reconstructible=reconstructible,
+        reason=reason,
         max_n=max_n,
         aggregate_total_max=settings.verification_workbook_aggregate_total_max,
         mc_iterations_max=settings.mc_iterations_max,
@@ -2205,6 +2310,7 @@ def build_single_run_let_workbook(run: Any, org: Any, *, base_url: str = "") -> 
         styles=styles,
         scope_note=_SCOPE_NOTE_SINGLE,
         help_base_url=base_url,
+        routing_current=routing_current,
     )
 
     wb.close()  # serializes the workbook into buf
@@ -2276,6 +2382,7 @@ def _agg_let_collect_scenarios(
         str(s.get("scenario_id")): s for s in (sis.get("scenarios") or [])
     }
 
+    routing_current = _routing_current_of(run)
     in_excel: list[dict[str, Any]] = []
     summary_only: list[dict[str, Any]] = []
     n_excluded_kcap = 0
@@ -2302,8 +2409,9 @@ def _agg_let_collect_scenarios(
         # Mirror the single-run path (~:1798): thread each scenario's own effect so the
         # workbook residual matches the engine's availability_self_detection treatment.
         # .get("effect") == "availability" is None-safe (returns False for missing key).
-        reconstructible, mults = _residual_reconstructible(
+        reconstructible, mults, recon_reason = _residual_reconstructible(
             scen_controls,
+            routing_current=routing_current,
             availability_self_detection=(scen_inputs.get("effect") == "availability"),
         )
         # _residual_sample_formulas is the SAME param-scalability gate the single-run
@@ -2314,14 +2422,24 @@ def _agg_let_collect_scenarios(
             feasible, _ = _residual_sample_formulas(scen_inputs, mults)
         if not (reconstructible and feasible and mults is not None):
             n_excluded_nonrecon += 1
+            predates = recon_reason == _PREDATES_ROUTING_TEXT
             summary_only.append(
                 {
                     "name": name,
                     "app_res_ale": app_res_ale,
                     "app_base_ale": app_base_ale,
                     "reason": (
-                        "residual not reconstructible (legacy/drift/non-scalable) "
-                        "-- App base ALE shown"
+                        _PREDATES_ROUTING_TEXT
+                        if predates
+                        else (
+                            "residual not reconstructible (legacy/drift/non-scalable) "
+                            "-- App base ALE shown"
+                        )
+                    ),
+                    # Cause of a non-reconstructible exclusion (drives the marker rows
+                    # and the Documentation wording); absent on K-cap / emit-fail rows.
+                    "nonrecon_cause": (
+                        _PREDATES_ROUTING_TEXT if predates else _LEGACY_OR_DRIFT_CAUSE
                     ),
                 }
             )
@@ -2484,7 +2602,8 @@ def build_aggregate_let_sheet(
         f"scenario(s) are excluded from the roll-up and listed summary-only "
         f"below: {n_excluded_kcap} beyond the K = {k} scenario cap, "
         f"{n_excluded_nonrecon} whose residual was not reconstructible "
-        f"(legacy/drift/non-scalable -- App base ALE shown), and "
+        f"(legacy/drift/non-scalable, or the run predates per-function prevention "
+        f"routing and carries a prevention control -- App base ALE shown), and "
         f"{n_excluded_emit_fail} that passed the gate but failed to emit a LET "
         "at build (never summed into the residual roll-up). The roll-up is "
         "compared against the App figure for EXACTLY those EMITTED scenarios "
@@ -2614,7 +2733,12 @@ def build_aggregate_let_sheet(
         # exclusion is surfaced with the canonical labeled text (mirrors the
         # single-run cell). Both kinds carry the labeled text in their reason cell;
         # this trailing marker is the unmistakable belt-and-suspenders surfacing.
-        if n_excluded_nonrecon or n_excluded_emit_fail:
+        n_predates = sum(
+            1 for scen in summary_only if scen.get("nonrecon_cause") == _PREDATES_ROUTING_TEXT
+        )
+        if n_predates:
+            rows.row([(_PREDATES_ROUTING_TEXT, styles.note_muted)])
+        if (n_excluded_nonrecon - n_predates) > 0 or n_excluded_emit_fail:
             rows.row([(_FAIL_LOUD_TEXT, styles.note_muted)])
 
     # =========================================================================
@@ -2863,10 +2987,21 @@ def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> b
         n_excluded_nonrecon=n_excluded_nonrecon,
         styles=styles,
     )
+    nonrecon_causes = {
+        str(scen["nonrecon_cause"]) for scen in summary_only if scen.get("nonrecon_cause")
+    }
+    agg_reason = (
+        "; ".join(
+            c for c in (_PREDATES_ROUTING_TEXT, _LEGACY_OR_DRIFT_CAUSE) if c in nonrecon_causes
+        )
+        or None
+    )
     _write_let_documentation_sheet(
         doc_ws,
         run=run,
-        reconstructible=True,
+        reconstructible=n_excluded_nonrecon == 0,
+        reason=agg_reason,
+        partial=n_excluded_nonrecon > 0,
         max_n=max_n,
         aggregate_total_max=aggregate_total_max,
         mc_iterations_max=settings.mc_iterations_max,
@@ -2882,6 +3017,7 @@ def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> b
         combined_effect_hint=("the Aggregate sheet's per-scenario blocks (composed multipliers)"),
         scope_note=_SCOPE_NOTE_AGGREGATE,
         help_base_url=base_url,
+        routing_current=_routing_current_of(run),
     )
 
     wb.close()  # serializes the workbook into buf
