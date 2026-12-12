@@ -281,7 +281,9 @@ async def test_library_pin_resolves_after_override_tombstone(
     # Re-resolve via the pin lookup; get_override_by_version MUST return the
     # tombstoned row so audit-grade reproducibility survives.
     repo = ScenarioLibraryRepo(db_session)
-    resolved_override = await repo.get_override_by_version(o1.id, 1)
+    resolved_override = await repo.get_override_by_version(
+        o1.id, 1, organization_id=seed_organization.id
+    )
     assert resolved_override is not None
     assert resolved_override.id == o1.id
 

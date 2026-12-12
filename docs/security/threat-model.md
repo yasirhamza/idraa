@@ -437,8 +437,9 @@ docstring).
 ## 7. B7 — Multi-tenancy / org boundary (IDOR)
 
 - **I/E**: repository reads of org-scoped tables take `organization_id` (`repositories/scenario_repo.py:65-82`,
-  `repositories/run_repo.py:27-41`), except the zero-caller, unscoped `get_override_by_version`
-  (`repositories/scenario_library_repo.py:361-377`, invisible to the checker below);
+  `repositories/run_repo.py:27-41`); the pin-resolution lookup `get_override_by_version`
+  (`repositories/scenario_library_repo.py:361-384`, no production caller) also requires
+  `organization_id` since #292, though its shape is invisible to the checker below;
   the codebase follows a "no bare-PK / no existence-oracle" convention —
   cross-org IDs 404, not 403, so lookups don't leak existence
   (`routes/overlays.py:458`, `routes/scenarios.py:732,774`,
