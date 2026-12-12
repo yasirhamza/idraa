@@ -1159,12 +1159,20 @@ watching:
     from the Keychain or, off macOS, from a per-command environment variable. CI never
     holds the key (pinned by `tests/arch/test_workflows_no_secrets.py` since 2026-10-23), and neither tool is a boundary of the running application. Listed so the
     quarterly re-audit knows the flows exist.
-12. **Merge-gate integrity (#277, open).** Every test this document names as a pin
-    blocks a merge only through `ci-success`, which fails only when a needed job's
-    result is `failure` or `cancelled` (`.github/workflows/ci.yml:214-216`). A needed
-    job that gains `if:` or `continue-on-error`, or a step ending in `|| true`,
-    reports `skipped`/`success` and silently stops gating — including §13's
-    citation-freshness test (in the `gate` job) and, since 2026-10-23 (#158), `dast`.
+12. ~~**Merge-gate integrity (#277)**~~ — **CLOSED 2026-12-12.** Every test this document
+    names as a pin blocks a merge only through `ci-success`. It used to fail only when a
+    needed job's result was `failure` or `cancelled`, so a needed job that gained a
+    job-level `if:` (result `skipped`), `continue-on-error`, or a step ending in `|| true`
+    stopped gating silently — including §13's citation-freshness test (in the `gate` job)
+    and, since 2026-10-23 (#158), `dast`. It now also fails on `skipped`
+    (`.github/workflows/ci.yml:216-218`), and keeps `if: always()` so a failed need cannot
+    skip it. `tests/arch/test_ci_runtime_smoke_wiring.py` (run in the `gate` job) pins that
+    condition and that no needed job carries a job-level `if:` or `continue-on-error`, a
+    step-level `continue-on-error` or `if:`, or a `run:` containing `|| true`, `|| :`,
+    `|| exit 0` or `set +e`. Residual: the `run:` check is a list of known shapes, not a
+    proof (a command that swallows its exit code another way is not matched), and the pin
+    lives in the same repository as `ci.yml`, so a PR that edits both is a reviewed
+    gate-integrity change.
 13. **WebAuthn login: an inactive user's passkey use advances the counter with no
     audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
     `sign_count`/`last_used_at` before its active-user check, and the inactive

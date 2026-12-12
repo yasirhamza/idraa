@@ -22,7 +22,8 @@ independently-maintained copy of the same rules.
 
 **Enforcement keystone (branch protection, armed 2026-07-19):** merging to
 `main` requires three status checks — `ci-success` (an aggregator over the
-deterministic core: `gate`, `secrets`, `sast`, `dast`, `runtime-smoke`),
+deterministic core: `gate`, `secrets`, `sast`, `dast`, `runtime-smoke`; it fails
+unless every one of them reports `success`, so a skipped job fails it too),
 `secrets (gitleaks, full history)`, and `dependency-review`. `runtime-smoke`
 installs with `--no-dev` and imports every `idraa` / `fair_cam` module plus an
 async SQLAlchemy round-trip, so a runtime dependency masked by a dev extra
