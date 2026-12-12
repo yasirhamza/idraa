@@ -35,7 +35,9 @@ from fair_cam.risk_engine.group_composition import GroupComposition, compose_gro
 REL = 1e-12
 E_META = 0.476
 E_LEC_PREV = 0.474656
-TEF_MULT = 0.6202752
+# Register C4a: EDR carries Resistance only, which no longer reaches Threat Event
+# Frequency (was 1 - 0.8 * 0.474656 = 0.6202752 when prevention fed both nodes).
+TEF_MULT = 1.0
 VULN_MULT = 0.5728096
 E_LEC_PREV_FULL_HYBRID = 0.9474656
 
@@ -81,7 +83,7 @@ def test_variant_matches_hand_math():
         E_LEC_PREV, rel=REL
     )
     m = _mults(comp)
-    assert m["threat_event_frequency"] == pytest.approx(TEF_MULT, rel=REL)
+    assert m["threat_event_frequency"] == TEF_MULT
     assert m["vulnerability"] == pytest.approx(VULN_MULT, rel=REL)
 
 

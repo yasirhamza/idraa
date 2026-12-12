@@ -36,6 +36,8 @@ from fair_cam.models.composition_topology import (
     GROUP_NODE_MAPPING,
     GROUP_TYPE,
     KAPPA_META_RELIABILITY,
+    OR_COMPOSITE_GROUPS,
+    OR_COMPOSITE_RECIPES,
     PAIR_GROUPS,
     PAIR_RECIPES,
     BooleanGroup,
@@ -223,6 +225,11 @@ def _compose_leaf_and_pair_groups(
     Correction value (E_corr = the Implementation member's effectiveness when
     present, else 0; register C8).
 
+    Pass 3 — OR-composite groups (``OR_COMPOSITE_RECIPES``, register C4a): OR
+    of the child leaf outputs. The children are OR leaves, so they are 0.0
+    (never ``None``) when no member is present and the composite is always a
+    float. A composite has no ``sub_function_effectiveness`` entry of its own.
+
     Returns ``(group_effectiveness, sub_function_effectiveness)`` covering every
     group in ``groups`` (full key coverage; ``sub_function_effectiveness`` holds
     leaf groups only, matching the legacy shape).
@@ -234,7 +241,7 @@ def _compose_leaf_and_pair_groups(
     # groups explicitly (they ARE in GROUP_TYPE; do NOT use `not in GROUP_TYPE`
     # to detect them — plan-gate B-M3/spec-B1).
     for group in BooleanGroup:
-        if group not in groups or group in PAIR_GROUPS:
+        if group not in groups or group in PAIR_GROUPS or group in OR_COMPOSITE_GROUPS:
             continue
         sub_effs = {sf: or_compose(opeffs) for sf, opeffs in by_group.get(group, {}).items()}
         sub_eff[group] = sub_effs
@@ -263,6 +270,17 @@ def _compose_leaf_and_pair_groups(
         group_eff[pair] = (
             and_compose([left_eff, right_eff])
             if left_eff is not None and right_eff is not None
+            else None
+        )
+
+    # Pass 3 — OR-composite groups (children are OR leaves: float, never None).
+    for composite, children in OR_COMPOSITE_RECIPES.items():
+        if composite not in groups:
+            continue
+        child_effs = [group_eff[child] for child in children]
+        group_eff[composite] = (
+            or_compose([e for e in child_effs if e is not None])
+            if all(e is not None for e in child_effs)
             else None
         )
 
@@ -422,6 +440,9 @@ def precompose_parts(active_controls: list[Control]) -> ComposedParts:
     # Pair contributing = union of children (κ-invariant), matching legacy.
     for pair, (left, right) in PAIR_RECIPES.items():
         contributing[pair] = contributing[left] | contributing[right]
+    # OR-composite contributing = union of children, likewise κ-invariant.
+    for composite, children in OR_COMPOSITE_RECIPES.items():
+        contributing[composite] = set().union(*(contributing[child] for child in children))
 
     contributing_out = {group: tuple(sorted(ids)) for group, ids in contributing.items()}
 
@@ -495,7 +516,9 @@ def finalize_composition(
     # Rebuild currency_excluded from currency_items with full leaf-group key
     # coverage (matches the legacy shape: every non-pair group present).
     currency_excluded: dict[BooleanGroup, list[tuple[FairCamSubFunction, str]]] = {
-        group: [] for group in BooleanGroup if group not in PAIR_GROUPS
+        group: []
+        for group in BooleanGroup
+        if group not in PAIR_GROUPS and group not in OR_COMPOSITE_GROUPS
     }
     for group, sf, control_id, _cap_x_cov, _r0 in parts.currency_items:
         currency_excluded[group].append((sf, control_id))
@@ -565,6 +588,8 @@ def compose_groups(
 # Task-1 NodeMapping literals, unchanged here.
 _PROVENANCE_GROUPS: tuple[BooleanGroup, ...] = (
     BooleanGroup.LEC_PREVENTION,
+    BooleanGroup.LEC_PREVENTION_THREAT_EVENT,
+    BooleanGroup.LEC_PREVENTION_RESISTANCE,
     BooleanGroup.LEC_DETECTION,
     BooleanGroup.LEC_RESPONSE,
     BooleanGroup.LEC_DETECTION_RESPONSE_PAIR,
@@ -684,6 +709,14 @@ _VMC_CORRECTION_RULE_PROVENANCE = (
 )
 
 
+_OR_COMPOSITE_RULE_PROVENANCE: dict[BooleanGroup, str] = {
+    BooleanGroup.LEC_PREVENTION: (
+        "composite: OR of lec_prevention_threat_event and lec_prevention_resistance; "
+        "not applied to any node"
+    ),
+}
+
+
 def build_composition_provenance() -> list[dict[str, str]]:
     """Return the code-constant composition provenance for LEC + VMC + DSC.
 
@@ -752,6 +785,9 @@ def build_composition_provenance() -> list[dict[str, str]]:
                     "inputs, empty -> None) pinned in "
                     "fair_cam/tests/risk_engine/test_meta_reliability_coupling.py"
                 )
+        if group in OR_COMPOSITE_GROUPS:
+            # Register C4a: the composite is reported, never applied to a node.
+            entry["rule_provenance"] = _OR_COMPOSITE_RULE_PROVENANCE[group]
         if group == BooleanGroup.VMC_IDENTIFICATION:
             # Final-Meth-1: the `citation` above is the NodeMapping's
             # node-target citation, not an operator-choice citation — without
@@ -792,7 +828,7 @@ def build_group_effectiveness_reports(
     reports: dict[BooleanGroup, GroupEffectivenessReport] = {}
 
     for group in BooleanGroup:
-        if group in PAIR_RECIPES:
+        if group in PAIR_RECIPES or group in OR_COMPOSITE_RECIPES:
             continue
         excluded = comp.currency_excluded.get(group, [])
         excluded_sfs = sorted({sf for sf, _ in excluded}, key=lambda x: x.value)
@@ -823,6 +859,26 @@ def build_group_effectiveness_reports(
             contributing_control_ids=comp.contributing_control_ids.get(pair_group, []),
             non_opeff_excluded_count=excluded_count,
             non_opeff_excluded_sub_functions=excluded_sfs_pair,
+        )
+
+    # OR-composite groups (register C4a): the composed value from Pass 3 plus
+    # the UNION of the children's sub-function entries and currency bookkeeping
+    # (children have disjoint sub-functions, so the union loses nothing).
+    for composite, children in OR_COMPOSITE_RECIPES.items():
+        merged_sub_effs: dict[FairCamSubFunction, float] = {}
+        for child in children:
+            merged_sub_effs.update(reports[child].sub_function_effectivenesses)
+        reports[composite] = GroupEffectivenessReport(
+            group_id=composite,
+            group_type=GROUP_TYPE[composite],
+            sub_function_effectivenesses=merged_sub_effs,
+            group_effectiveness=comp.group_effectiveness.get(composite),
+            contributing_control_ids=comp.contributing_control_ids.get(composite, []),
+            non_opeff_excluded_count=sum(reports[c].non_opeff_excluded_count for c in children),
+            non_opeff_excluded_sub_functions=sorted(
+                {sf for c in children for sf in reports[c].non_opeff_excluded_sub_functions},
+                key=lambda x: x.value,
+            ),
         )
 
     return reports

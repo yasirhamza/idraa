@@ -215,8 +215,9 @@ def or_compose(values: Sequence[float]) -> float:
 
     P(at-least-one-succeeds) under independence assumption. Used for:
     - Within-sub-function across controls (multiple controls covering same sub-function)
-    - LEC Prevention OR-trio (Avoidance + Deterrence + Resistance) — PRESCRIBED
-      (§3.1 p.9)
+    - LEC Prevention (PRESCRIBED OR, §3.1 pp.9-13), routed per function
+      (register C4a): Avoidance ∨ Deterrence in the threat-event leaf, Resistance
+      in its own leaf, and the reported composite as the OR of the two leaves
     - VMC Variance Prevention OR-pair — PRESCRIBED (§4.1.1 p.23 / §4.1.2 p.24)
     - VMC Identification OR-pair (Threat Intelligence ∨ Controls Monitoring;
       Slice 2 D3 / #439 — v3 arithmetic choice: §4.2 p.25 has the two members

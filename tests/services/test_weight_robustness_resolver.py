@@ -67,18 +67,27 @@ def test_sample_covaries_and_stays_in_unit_interval():
             assert 0.0 < m[g].weights[node] < 1.0
 
 
-def test_within_function_weights_covary():  # Meth-I5: prevention tef & vuln share one Z
+def test_within_function_weights_covary():  # Meth-I5: the two magnitude weights share one Z
     canon = canonical_param_values()
-    # the shared-Z logit shift is identical for both prevention weights on any draw:
     rng = np.random.default_rng(5)
     m = sample_ensemble_draw(rng, sigma=0.6)[0]
-    shift_tef = _logit(m[BooleanGroup.LEC_PREVENTION].weights["threat_event_frequency"]) - _logit(
-        canon["prevention.tef"]
+    # the shared-Z logit shift is identical for both magnitude weights on any draw:
+    shift_sec = _logit(m[BooleanGroup.LEC_RESPONSE].weights["secondary_loss"]) - _logit(
+        canon["magnitude.secondary"]
     )
-    shift_vuln = _logit(m[BooleanGroup.LEC_PREVENTION].weights["vulnerability"]) - _logit(
-        canon["prevention.vuln"]
+    shift_pri = _logit(m[BooleanGroup.LEC_RESPONSE].weights["primary_loss"]) - _logit(
+        canon["magnitude.primary"]
     )
-    assert shift_tef == pytest.approx(shift_vuln)  # one shared draw, not two independent
+    assert shift_sec == pytest.approx(shift_pri)  # one shared draw, not two independent
+    # R3 (register C4a/D3): each prevention function moves one node through one
+    # weight, so the two prevention weights draw independently.
+    shift_tef = _logit(
+        m[BooleanGroup.LEC_PREVENTION_THREAT_EVENT].weights["threat_event_frequency"]
+    ) - _logit(canon["prevention.tef"])
+    shift_vuln = _logit(
+        m[BooleanGroup.LEC_PREVENTION_RESISTANCE].weights["vulnerability"]
+    ) - _logit(canon["prevention.vuln"])
+    assert abs(shift_tef - shift_vuln) > 1e-6
 
 
 def test_sigma_zero_is_identity():  # Test-N1: degenerate band collapses to canonical
@@ -91,9 +100,9 @@ def test_sigma_zero_is_identity():  # Test-N1: degenerate band collapses to cano
 
 def test_endpoints_low_base_high():
     e = band_endpoint_mappings()  # ±2σ logit-space edges; base == canonical
-    base = e["base"][BooleanGroup.LEC_PREVENTION].weights["vulnerability"]
-    lo = e["low"][BooleanGroup.LEC_PREVENTION].weights["vulnerability"]
-    hi = e["high"][BooleanGroup.LEC_PREVENTION].weights["vulnerability"]
+    base = e["base"][BooleanGroup.LEC_PREVENTION_RESISTANCE].weights["vulnerability"]
+    lo = e["low"][BooleanGroup.LEC_PREVENTION_RESISTANCE].weights["vulnerability"]
+    hi = e["high"][BooleanGroup.LEC_PREVENTION_RESISTANCE].weights["vulnerability"]
     assert base == 0.9
     assert 0.0 < lo < base < hi < 1.0  # smooth, bounded, no clamp at 1
 

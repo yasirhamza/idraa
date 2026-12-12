@@ -72,12 +72,14 @@ def _resistance_control(
 
 def test_scenario_c_single_assignment_engine_reference():
     """Spec §9.3 Scenario C — Resistance assignment 0.7×0.8×0.8 = 0.448 OpEff;
-    LEC tef_mul=0.6416, vuln_mul=0.5968.
+    Resistance reaches vulnerability only (register C4a): tef_mul=1.0,
+    vuln_mul = 1 - 0.448·0.9 = 0.5968. (While prevention fed both nodes,
+    tef_mul was 0.6416 and the expected ALE ≈ $3,284,000.)
 
     PERT mean formula: (low + 4*mode + high) / 6.
     TEF PERT(5, 10, 20) mean = (5 + 40 + 20)/6 = 10.833.
     Primary loss PERT(500K, 1M, 2M) mean = (500K + 4M + 2M)/6 = $1,083,333.
-    E[ALE] = (10.833 × 0.6416) × (0.5 × 0.5968) × ($1,083,333 + $500,000) ≈ $3,284,000.
+    E[ALE] = (10.833 × 1.0) × (0.5 × 0.5968) × ($1,083,333 + $500,000) ≈ $5,118,389.
 
     Monte Carlo mean within ±5% of PERT-expected ALE over n=10000.
     (Paranoid-review N2 fix: prior version anchored to mode-based $2.872M,
@@ -92,7 +94,7 @@ def test_scenario_c_single_assignment_engine_reference():
         scenario_name="Scenario C",
     )
 
-    expected_mean_ale = 3_284_000.0
+    expected_mean_ale = 5_118_389.0
     mean_ale = enhanced.residual_risk.annualized_loss_expectancy
     assert abs(mean_ale - expected_mean_ale) / expected_mean_ale < 0.05, (
         f"Scenario C mean ALE {mean_ale:,.0f} drifted >5% from PERT-expected {expected_mean_ale:,.0f}"
@@ -134,8 +136,9 @@ def test_scenario_d_multi_assignment_regression():
 
       1. Prevention is OR-composed within the LEC_PREVENTION group: only
          Resistance is present, so g_eff = opeff = 0.7×0.8×0.8 = 0.448.
-         The Prevention -> {TEF, Vuln} node mapping (GROUP_NODE_MAPPING) gives
-           tef_mult  = 1 - 0.448·0.8 = 0.6416
+         Prevention is routed per function (register C4a): Resistance reaches
+         vulnerability only (GROUP_NODE_MAPPING), so
+           tef_mult  = 1.0
            vuln_mult = 1 - 0.448·0.9 = 0.5968
       2. Visibility is in the LEC_DETECTION (strict AND) group. Monitoring and
          Recognition are ABSENT, so the AND collapses to 0.0 — AND further,
@@ -148,7 +151,8 @@ def test_scenario_d_multi_assignment_regression():
     now matches it by construction.
 
     PERT means: E[TEF]=10.833, E[PL]=$1,083,333, SL=$500,000.
-      E[ALE] ≈ 10.833 × 0.6416 × 0.5 × 0.5968 × $1,583,333 ≈ $3,283,958.
+      E[ALE] ≈ 10.833 × 1.0 × 0.5 × 0.5968 × $1,583,333 ≈ $5,118,389.
+      (≈ $3,283,958 while Resistance was also credited on TEF at 0.6416.)
 
     (Pre-#130 the now-removed per-control Visibility frequency reduction
     understated ALE at ≈ $1,083,633 — the mis-routing this migration fixes:
@@ -167,7 +171,7 @@ def test_scenario_d_multi_assignment_regression():
 
     # Analytical PERT-expected under per-group composition (Prevention only;
     # Detection contributes nothing). The ±5% band absorbs MC sample variance.
-    expected_mean_ale = 3_283_958.0
+    expected_mean_ale = 5_118_389.0
     mean_ale = enhanced.residual_risk.annualized_loss_expectancy
     assert abs(mean_ale - expected_mean_ale) / expected_mean_ale < 0.05, (
         f"Scenario D mean ALE {mean_ale:,.0f} drifted >5% from PERT-expected {expected_mean_ale:,.0f}"
@@ -176,7 +180,7 @@ def test_scenario_d_multi_assignment_regression():
 
 def test_scenario_d_layer2_reporting():
     """Spec §9.4 Scenario D Layer 2 reporting checks:
-    - LEC Prevention OR-trio: g_eff = 0.448 (Resistance only contributes; Avoidance + Deterrence absent → s_i = 0)
+    - LEC Prevention composite (OR of the two prevention leaves): g_eff = 0.448 (Resistance only contributes; Avoidance + Deterrence absent → s_i = 0)
     - LEC Detection AND-trio: g_eff = 0 (only Visibility contributes; Monitoring + Recognition absent → AND-product = 0)
     """
     from fair_cam.models.composition_topology import BooleanGroup

@@ -8,8 +8,9 @@ carries its full hand derivation and asserts both statistics side by side.
 
 All expected values are derived analytically in the docstrings from the node
 algebra: with magnitude untouched, v(S) = A·(1 − mtef(S)·mvuln(S)) where
-A = original_ale from scenario_base_ale, mtef = 1 − E·0.8, mvuln = 1 − E·0.9
-(LEC_PREVENTION weights); magnitude-side v(S) = tef·vuln·(pl·(1−mpl) +
+A = original_ale from scenario_base_ale, mtef = 1 − E_tef·0.8 (Avoidance ∨
+Deterrence), mvuln = 1 − E_res·0.9 (Resistance) — prevention is routed per
+function (register C4a), so a Resistance-only set has mtef = 1; magnitude-side v(S) = tef·vuln·(pl·(1−mpl) +
 sl·(1−msl)) with mpl = 1 − E_pair·0.2, msl = 1 − E_pair·0.5 (LEC_RESPONSE
 weights, pair-substituted effectiveness on stealth effects).
 """
@@ -103,13 +104,17 @@ def test_redundant_pair_loo_far_below_fair_share() -> None:
     sub-function → OR overlap.
 
     Hand math (per unit of A = original_ale):
-      single: E = 0.9 → mtef = 1−0.72 = 0.28, mvuln = 1−0.81 = 0.19
-              v({i})/A = 1 − 0.28·0.19 = 1 − 0.0532 = 0.9468
-      pair:   E = or(0.9, 0.9) = 0.99 → mtef = 0.208, mvuln = 0.109
-              v(N)/A = 1 − 0.022672 = 0.977328
-      LOO_i/A = 0.977328 − 0.9468 = 0.030528 (each — near-redundant)
-      Shapley (symmetry + efficiency): φ_i = v(N)/2 = 0.488664·A each.
-      Σ LOO = 0.061056·A ≠ v(N) — LOO is NOT an allocation (pinned).
+      Resistance reaches vulnerability only (register C4a), so mtef = 1:
+      single: E = 0.9 → mvuln = 1−0.81 = 0.19
+              v({i})/A = 1 − 0.19 = 0.81
+      pair:   E = or(0.9, 0.9) = 0.99 → mvuln = 1−0.891 = 0.109
+              v(N)/A = 1 − 0.109 = 0.891
+      LOO_i/A = 0.891 − 0.81 = 0.081 (each — largely redundant)
+      Shapley (symmetry + efficiency): φ_i = v(N)/2 = 0.4455·A each.
+      LOO_i/φ_i = 0.081/0.4455 = 0.1818 (fair share is 5.5x the drop cost).
+      Σ LOO = 0.162·A ≠ v(N) — LOO is NOT an allocation (pinned).
+      (While prevention fed both nodes these were 0.9468 / 0.977328 /
+      0.030528, ratio 0.0625: the second node saturated the pair.)
     """
     controls = {
         "r1": _ctrl("r1", [("lec_prev_resistance", 0.9, 1.0, 1.0)]),
@@ -120,17 +125,18 @@ def test_redundant_pair_loo_far_below_fair_share() -> None:
     assert skipped == []
 
     v_full = subset_reduction_closed_form(_RP, list(controls.values()))
-    assert v_full == pytest.approx(0.977328 * a, rel=1e-12)
+    assert v_full == pytest.approx(0.891 * a, rel=1e-12)
     for cid in controls:
-        assert loo[cid] == pytest.approx(0.030528 * a, rel=1e-12)
+        assert loo[cid] == pytest.approx(0.081 * a, rel=1e-12)
 
     phi = _shapley(controls)
     for cid in controls:
         assert phi[cid] == pytest.approx(v_full / 2, rel=1e-12)
-        # The map-legend divergence: fair share is ~16x the true drop cost here.
-        assert loo[cid] < 0.07 * phi[cid]
+        # The map-legend divergence: fair share is 5.5x the true drop cost here.
+        assert loo[cid] == pytest.approx((0.081 / 0.4455) * phi[cid], rel=1e-9)
+        assert loo[cid] < 0.2 * phi[cid]
     # Non-allocation pin: Σ LOO ≠ v(N) by construction on overlapping controls.
-    assert sum(loo.values()) == pytest.approx(0.061056 * a, rel=1e-12)
+    assert sum(loo.values()) == pytest.approx(0.162 * a, rel=1e-12)
     assert sum(loo.values()) != pytest.approx(v_full, rel=1e-6)
 
 
@@ -199,14 +205,15 @@ def test_meta_control_loo_positive_via_coupling() -> None:
     (resistance cap 1.0, cov 1.0, r0 0.5).
 
     Hand math (per unit of A):
+      Resistance reaches vulnerability only (register C4a), so mtef = 1:
       v({L}): r_eff = r0 = 0.5 (no meta partner) → E = 0.5
-              → mtef = 0.6, mvuln = 0.55 → v/A = 1 − 0.33 = 0.67
+              → mvuln = 0.55 → v/A = 1 − 0.55 = 0.45
       v({M}) = 0 (nothing to uplift)
       v(N):  r_eff = 0.5 + 0.5·κ·E_meta = 0.5 + 0.25 = 0.75 (κ = 0.5)
-              → mtef = 0.4, mvuln = 0.325 → v/A = 1 − 0.13 = 0.87
-      LOO_M/A = 0.87 − 0.67 = 0.20 ; LOO_L/A = 0.87
-      Shapley: φ_M = (0 + 0.20)/2 = 0.10·A ; φ_L = (0.67 + 0.87)/2 = 0.77·A
-      (efficiency: 0.10 + 0.77 = 0.87 ✓ — and φ_M ≠ LOO_M, another legend case)
+              → mvuln = 0.325 → v/A = 1 − 0.325 = 0.675
+      LOO_M/A = 0.675 − 0.45 = 0.225 ; LOO_L/A = 0.675
+      Shapley: φ_M = (0 + 0.225)/2 = 0.1125·A ; φ_L = (0.45 + 0.675)/2 = 0.5625·A
+      (efficiency: 0.1125 + 0.5625 = 0.675 ✓ — and φ_M ≠ LOO_M, another legend case)
     """
     controls = {
         "meta": _ctrl("meta", [("dsc_prev_communication", 1.0, 1.0, 1.0)]),
@@ -215,13 +222,13 @@ def test_meta_control_loo_positive_via_coupling() -> None:
     a = scenario_base_ale(_RP)[4]
     loo, skipped = _run_loo(controls)
     assert skipped == []
-    assert loo["meta"] == pytest.approx(0.20 * a, rel=1e-12)
-    assert loo["lec"] == pytest.approx(0.87 * a, rel=1e-12)
+    assert loo["meta"] == pytest.approx(0.225 * a, rel=1e-12)
+    assert loo["lec"] == pytest.approx(0.675 * a, rel=1e-12)
 
     phi = _shapley(controls)
-    assert phi["meta"] == pytest.approx(0.10 * a, rel=1e-12)
-    assert phi["lec"] == pytest.approx(0.77 * a, rel=1e-12)
-    assert phi["meta"] + phi["lec"] == pytest.approx(0.87 * a, rel=1e-12)
+    assert phi["meta"] == pytest.approx(0.1125 * a, rel=1e-12)
+    assert phi["lec"] == pytest.approx(0.5625 * a, rel=1e-12)
+    assert phi["meta"] + phi["lec"] == pytest.approx(0.675 * a, rel=1e-12)
 
 
 # --------------------------------------------------------------------------- #

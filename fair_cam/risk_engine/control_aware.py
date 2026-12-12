@@ -17,6 +17,7 @@ from ..models.composition_topology import (
 )
 from ..models.composition_topology import (
     GROUP_NODE_MAPPING,
+    OR_COMPOSITE_GROUPS,
     BooleanGroup,
     NodeMapping,
 )
@@ -102,6 +103,15 @@ def _group_comp_to_node_multipliers(
         if not mapping.targets:
             # e.g. LEC_DETECTION — no standalone node (it gates Response).
             continue
+        if group in OR_COMPOSITE_GROUPS:
+            # Register C4a: a composite's children already carry its node effect.
+            # A caller-supplied mapping that gives the composite targets would
+            # credit every prevention function twice — fail loud, never apply.
+            raise ValueError(
+                f"composite group {group.value!r} carries node targets "
+                f"{tuple(mapping.targets)!r}; its node effect is applied through "
+                "its child groups only"
+            )
         if group == BooleanGroup.LEC_DETECTION_RESPONSE_PAIR:
             # Applied via the LEC_RESPONSE substitution below; skip here so the
             # Detection->Response gate is applied exactly once.

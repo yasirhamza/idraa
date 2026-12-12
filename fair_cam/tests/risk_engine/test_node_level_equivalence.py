@@ -16,7 +16,9 @@ reaches each FAIR node EXACTLY ONCE, equal to the single-application closed form
 `1 - E_group·w` from `GROUP_NODE_MAPPING`.
 
 The Layer-group→node single-application contract:
-  * LEC Prevention   → TEF (0.8) + Vuln (0.9), eff = LEC_PREVENTION group eff.
+  * LEC Prevention   → routed per function (register C4a): Avoidance/Deterrence
+                       → TEF (0.8), eff = LEC_PREVENTION_THREAT_EVENT group eff;
+                       Resistance → Vuln (0.9), eff = LEC_PREVENTION_RESISTANCE.
   * LEC Detection    → NO standalone node (gates Response only).
   * LEC Response     → Magnitude (sec 0.5 / prim 0.2), eff = the
                        DETECTION_RESPONSE pair eff (Detection-gated, D8).
@@ -103,11 +105,19 @@ _FULL_DSC_PAIR = [
 
 # (label, assignment specs, source-group whose eff is applied, expected nodes).
 _CASES = [
+    # Register C4a: prevention is routed per function. Each leaf reaches ONE
+    # node and leaves the other at identity.
     (
-        "lec_prevention",
-        _FULL_PREVENTION,
-        BooleanGroup.LEC_PREVENTION,
-        ("threat_event_frequency", "vulnerability"),
+        "lec_prevention_threat_event",
+        _FULL_PREVENTION[:2],
+        BooleanGroup.LEC_PREVENTION_THREAT_EVENT,
+        ("threat_event_frequency",),
+    ),
+    (
+        "lec_prevention_resistance",
+        _FULL_PREVENTION[2:],
+        BooleanGroup.LEC_PREVENTION_RESISTANCE,
+        ("vulnerability",),
     ),
     # Detection alone -> no standalone node multiplier (all identity).
     ("lec_detection_no_node", _FULL_DETECTION, None, ()),

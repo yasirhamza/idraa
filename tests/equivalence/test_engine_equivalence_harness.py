@@ -14,6 +14,15 @@ HARNESS LIFECYCLE (live-pyfair parity during build → golden-vs-native after cu
   into the Task-8 commit by dependency). The golden JSON stays committed (frozen
   in Task 7, NOT re-frozen) and the surviving layers below validate against it.
 
+  ONE RECORDED EXCEPTION (2026-12, register C4a): ``golden/prevention_control.json``
+  was re-frozen from the NATIVE engine (same N_ITER and SEEDS, each metric the
+  mean over the ten seeds) when prevention was routed per function, because that
+  is a deliberate methodology change the pyfair-frozen values cannot follow: the
+  fixture's node multipliers moved from 0.2008 x 0.1009 to 0.208 x 0.19. Checked
+  at the re-freeze: new mean = old golden mean x 0.03952 / 0.02026072 within
+  REL_TOL["mean"], and native-vs-native at one seed the ratio holds to 1e-9. The
+  other five goldens are untouched and still pyfair-frozen.
+
 Surviving layers (pyfair-free; consume the committed golden):
   1. ``test_layer1_analytic_anchor``    — native engine grand-mean vs the
      closed-form E[TEF]·E[vuln]·(E[PL]+E[SL]) on no-control fixtures. No pyfair.

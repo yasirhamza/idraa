@@ -13,7 +13,9 @@ Control fixtures resolve their control ids against an in-test ``ControlRegistry`
 (see ``build_control_registry`` / the ``control_registry_fixture`` pytest fixture
 in the harness). The controls are built with real ``fair_cam`` sub-functions:
 
-  * ``ctrl_prevention``        — LEC Prevention (TEF×0.8 + Vuln×0.9 multiplier).
+  * ``ctrl_prevention``        — LEC Prevention, routed per function (register
+                                 C4a): Avoidance ∨ Deterrence → TEF (weight 0.8),
+                                 Resistance → Vulnerability (weight 0.9).
   * ``ctrl_det_response``      — Detection-gated Response (magnitude multiplier on
                                  primary/secondary loss; gated on Detection per D8).
   * ``ctrl_loss_subtractor``   — LEC Response Loss-Reduction CURRENCY subtractor in

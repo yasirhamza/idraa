@@ -3227,11 +3227,13 @@ def test_controls_sheet_shows_a_stored_zero_and_its_formula_matches_the_engine(c
     # expected (hand): 1 - cap*cov*rel*w ; actual: engine's composed multipliers
     engine = composed_node_multipliers([snap])
     sheet = _standalone_multipliers(ws)
-    assert set(sheet) == {"threat_event_frequency", "vulnerability"}
+    # Resistance is routed to vulnerability only (register C4a): one node row.
+    assert set(sheet) == {"vulnerability"}
+    assert engine["threat_event_frequency"] == 1.0
     for node, value in sheet.items():
         assert value == pytest.approx(engine[node], rel=1e-12), node
     if cov == 0.0 or rel == 0.0:
-        assert sheet == {"threat_event_frequency": 1.0, "vulnerability": 1.0}  # no-effect
+        assert sheet == {"vulnerability": 1.0}  # no-effect
 
 
 def test_controls_sheet_defaults_a_missing_coverage_or_reliability_to_one():

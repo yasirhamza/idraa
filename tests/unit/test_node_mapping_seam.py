@@ -75,21 +75,37 @@ def test_group_comp_to_node_multipliers_default_identity(sample_controls):
 
 
 def test_perturbed_mapping_changes_reduction(sample_controls, sample_params):
-    """Substituting a different weight for LEC_PREVENTION changes the ALE reduction.
+    """Substituting a different weight for the Resistance leaf changes the ALE reduction.
 
     This confirms the node_mapping seam is actually wired through — it is not
     dead code that ignores the parameter.
     """
     base = subset_reduction_closed_form(sample_params, sample_controls)
     bumped = copy.deepcopy(GROUP_NODE_MAPPING)
-    nm = bumped[BooleanGroup.LEC_PREVENTION]
-    bumped[BooleanGroup.LEC_PREVENTION] = NodeMapping(
+    nm = bumped[BooleanGroup.LEC_PREVENTION_RESISTANCE]
+    bumped[BooleanGroup.LEC_PREVENTION_RESISTANCE] = NodeMapping(
         nm.targets,
-        {"threat_event_frequency": 0.4, "vulnerability": 0.45},
+        {"vulnerability": 0.45},
         nm.citation,
         nm.weights_provenance,
     )
     assert subset_reduction_closed_form(sample_params, sample_controls, bumped) != base
+
+
+def test_composite_with_node_targets_raises(sample_controls, sample_params):
+    """Register C4a: LEC_PREVENTION is a composite whose node effect is carried by
+    its two leaves. A mapping that hands the composite node targets (the pre-C4a
+    shape) would credit every prevention function twice, so it fails loud."""
+    stale = copy.deepcopy(GROUP_NODE_MAPPING)
+    nm = stale[BooleanGroup.LEC_PREVENTION]
+    stale[BooleanGroup.LEC_PREVENTION] = NodeMapping(
+        ("threat_event_frequency", "vulnerability"),
+        {"threat_event_frequency": 0.8, "vulnerability": 0.9},
+        nm.citation,
+        nm.weights_provenance,
+    )
+    with pytest.raises(ValueError, match="composite group 'lec_prevention'"):
+        subset_reduction_closed_form(sample_params, sample_controls, stale)
 
 
 # ---------------------------------------------------------------------------
@@ -101,12 +117,12 @@ def test_negative_reduction_raises(sample_params):
     """A node_mapping that forces a multiplier > 1 (breaking the 1-E*w <= 1 bound)
     must raise ValueError, not silently clamp or return a negative value.
 
-    We achieve an invalid negative reduction by using a NEGATIVE weight on TEF
-    while zeroing out the vulnerability weight (so no node reduction compensates).
-    With w_tef=-10.0, w_vuln=0.0, and E=0.5, the TEF multiplier is
-    1 - 0.5*(-10.0) = 6.0, which amplifies TEF 6× while leaving vulnerability
-    unchanged.  adjusted_ale >> original_ale, so reduction < 0, tripping the
-    fail-loud guard.
+    We achieve an invalid negative reduction by using a NEGATIVE weight on the
+    Resistance leaf's vulnerability target (Resistance reaches no other node,
+    register C4a, so nothing compensates). With w_vuln=-10.0 and E=0.5, the
+    vulnerability multiplier is 1 - 0.5*(-10.0) = 6.0, which amplifies
+    vulnerability 6×.  adjusted_ale >> original_ale, so reduction < 0, tripping
+    the fail-loud guard.
 
     Uses a SINGLE control so OR-composition gives a predictable E=0.5 and the
     amplification is not masked by vulnerability reduction on other nodes.
@@ -120,12 +136,11 @@ def test_negative_reduction_raises(sample_params):
         assignments=[("lec_prev_resistance", "probability", 0.5)],
     )
     bad_mapping = copy.deepcopy(GROUP_NODE_MAPPING)
-    nm = bad_mapping[BooleanGroup.LEC_PREVENTION]
-    # w_tef=-10 => multiplier = 1 - 0.5*(-10) = 6.0 (massive TEF amplification)
-    # w_vuln=0.0 => vulnerability unchanged → no compensating reduction
-    bad_mapping[BooleanGroup.LEC_PREVENTION] = NodeMapping(
+    nm = bad_mapping[BooleanGroup.LEC_PREVENTION_RESISTANCE]
+    # w_vuln=-10 => multiplier = 1 - 0.5*(-10) = 6.0 (massive amplification)
+    bad_mapping[BooleanGroup.LEC_PREVENTION_RESISTANCE] = NodeMapping(
         nm.targets,
-        {"threat_event_frequency": -10.0, "vulnerability": 0.0},
+        {"vulnerability": -10.0},
         nm.citation,
         nm.weights_provenance,
     )

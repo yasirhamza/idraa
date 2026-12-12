@@ -744,13 +744,13 @@ def test_null_capability_lec_assignment_gets_uplift() -> None:
     LEC control (lec_prev_resistance, cap None, cov 0.8, rel 0.7): part =
     0.5 * 0.8 = 0.4 (NULL-capability fallback, compute_assignment_part).
     kappa=0.5 -> r_eff = 0.7 + 0.3*0.5*1.0 = 0.85.
-    Expected LEC_PREVENTION sub-function opeff = (0.5*0.8)*0.85 = 0.34.
+    Expected LEC_PREVENTION_RESISTANCE sub-function opeff = (0.5*0.8)*0.85 = 0.34.
     """
     meta = _ctrl("sat", [("dsc_prev_communication", 1.0, 1.0, 1.0)])
     lec = _ctrl("mfa", [("lec_prev_resistance", None, 0.8, 0.7)])
     comp = compose_groups([meta, lec], kappa=0.5)
     assert comp.meta_strength == pytest.approx(1.0)
-    assert comp.sub_function_effectiveness[BooleanGroup.LEC_PREVENTION][
+    assert comp.sub_function_effectiveness[BooleanGroup.LEC_PREVENTION_RESISTANCE][
         FairCamSubFunction.LEC_PREV_RESISTANCE
     ] == pytest.approx(0.34)
 
@@ -908,10 +908,17 @@ def test_provenance_or_fusion_and_vmc_identification_labeled_v3_arithmetic() -> 
     assert "§4.2 p.25" in vmc_id["rule_provenance"]
     assert "no intra-pair operator prescribed" in vmc_id["rule_provenance"]
     # No OTHER per-group entry carries rule_provenance: the override is
-    # vmc_identification + vmc_correction (#199 slice 1) only; the coupling
+    # vmc_identification + vmc_correction (#199 slice 1) + the lec_prevention
+    # composite (register C4a: "not applied to any node") only; the coupling
     # entry is separate.
+    assert "not applied to any node" in by_group["lec_prevention"]["rule_provenance"]
     for g, e in by_group.items():
-        if g not in ("vmc_identification", "vmc_correction", "reliability_coupling"):
+        if g not in (
+            "vmc_identification",
+            "vmc_correction",
+            "lec_prevention",
+            "reliability_coupling",
+        ):
             assert "rule_provenance" not in e, g
 
     sp = by_group["reliability_coupling"]["structure_provenance"]
