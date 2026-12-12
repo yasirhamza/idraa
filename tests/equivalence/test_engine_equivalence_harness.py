@@ -46,7 +46,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fair_cam.risk_engine.fair_core import DistributionType, FAIREngine
+from fair_cam.risk_engine.fair_core import DistributionType, FAIRDistribution, FAIREngine
 
 from tests.equivalence.fixtures import (
     N_ITER,
@@ -65,7 +65,7 @@ def control_registry_fixture():
     return build_control_registry()
 
 
-def _dist_mean(d):
+def _dist_mean(d: FAIRDistribution) -> float:
     p = d.parameters
     if d.distribution_type == DistributionType.PERT:
         return (p["low"] + 4 * p["mode"] + p["high"]) / 6
@@ -121,6 +121,29 @@ def test_layer1_analytic_anchor(fx):
     assert abs(grand - analytic) < 3 * se + 0.01 * analytic, (
         f"{fx.name}: analytic={analytic:.2f} grand={grand:.2f} se={se:.2f}"
     )
+
+
+def test_prevention_golden_mean_matches_closed_form():
+    """Independent anchor for the one golden that was re-frozen from the native
+    engine (register C4a; see the module docstring). Hand-math, per-function
+    routing with a = d = r = 0.9:
+      E[TEF] = (1 + 4*3 + 6)/6 = 3.1667 ; vulnerability = 0.4
+      E[PL] + E[SL] = 15,166.67 + 2,750 = 17,916.67
+      m_TEF = 1 - 0.8*0.99 = 0.208 ; m_Vuln = 1 - 0.9*0.9 = 0.19
+      mean ALE = 3.1667 * 0.208 * 0.4 * 0.19 * 17,916.67 = 896.88
+    """
+    fx = next(f for f in shared_surface_fixtures() if f.name == "prevention_control")
+    p = fx.params
+    closed_form = (
+        _dist_mean(p.threat_event_frequency)
+        * (1 - 0.8 * 0.99)
+        * _dist_mean(p.vulnerability)
+        * (1 - 0.9 * 0.9)
+        * (_dist_mean(p.primary_loss) + _dist_mean(p.secondary_loss))
+    )
+    assert closed_form == pytest.approx(896.88, abs=0.01)
+    golden = json.loads((GOLDEN_DIR / "prevention_control.json").read_text())
+    assert golden["mean"] == pytest.approx(closed_form, rel=REL_TOL["mean"])
 
 
 # --------------------------------------------------------------------------- #

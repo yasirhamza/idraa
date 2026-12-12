@@ -36,8 +36,10 @@ All of this describes the sampled ensemble. An aggregate run that cannot afford
 the minimum number of draws (32 by default; 11 scenarios of 13 controls already
 cannot) uses three evaluations that move every weight together
 (``band_endpoint_draws``), so R3 does not reach it. A single-sided control's
-range is then usually narrower than the sampled band would be. Whether to change
-that path is a separate question, outside the per-function routing change.
+range is then narrower than the sampled band would be when the other side is
+strong, and can be slightly wider (up to about 1.2x in a toy check) when the
+other side is weak. Whether to change that path is a separate question, outside
+the per-function routing change.
 """
 
 from __future__ import annotations
@@ -335,7 +337,7 @@ def sample_ensemble_draw(
 
     Args:
         rng: NumPy random generator (caller-owned; mutated in-place). It must
-            carry a ``SeedSequence`` (``np.random.default_rng(seed)`` or a
+            carry a fresh ``SeedSequence`` of its own (``np.random.default_rng(seed)`` or a
             generator built from a spawned sequence does): the
             prevention-resistance variate comes from ``rng.spawn(1)``, which
             advances the sequence's child counter but not the bit stream.

@@ -39,10 +39,10 @@ GROUP_TYPE: dict[BooleanGroup, GroupType] = {
     # COMPOSITE (register C4a): OR of the two prevention leaves below; no
     # sub-function members and no node target of its own (OR_COMPOSITE_RECIPES).
     BooleanGroup.LEC_PREVENTION: GroupType.OR,
-    # PRESCRIBED: §3.1.1 p.10 / §3.1.2 p.12 (Boolean OR; "cumulative").
+    # PRESCRIBED: §3.1.1 pp.9-10 / §3.1.2 p.11 (Boolean OR; "cumulative").
     BooleanGroup.LEC_PREVENTION_THREAT_EVENT: GroupType.OR,
     # Single member (Resistance); OR over several Resistance controls is the
-    # §3.1.3 p.13 "cumulative" relationship, applied within the sub-function.
+    # §3.1.3 p.12 "cumulative" relationship, applied within the sub-function.
     BooleanGroup.LEC_PREVENTION_RESISTANCE: GroupType.OR,
     BooleanGroup.LEC_DETECTION: GroupType.AND,
     BooleanGroup.LEC_RESPONSE: GroupType.WEAK_AND,

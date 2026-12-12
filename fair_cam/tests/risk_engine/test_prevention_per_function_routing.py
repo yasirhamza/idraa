@@ -45,6 +45,7 @@ from fair_cam.risk_engine.group_composition import (
     precompose_parts,
 )
 from fair_cam.risk_engine.group_composition_batched import (
+    _batched_lec_group_effectiveness,
     finalize_reduce_batched,
     stack_node_weight_arrays,
 )
@@ -283,8 +284,16 @@ def test_scalar_and_batched_agree_on_prevention_sets() -> None:
         controls.append(meta)
         parts = precompose_parts(controls)
         batched = finalize_reduce_batched(parts, base, kappa, weight_arrs)
+        batched_eff = _batched_lec_group_effectiveness(parts, kappa)
         for i in range(k):
-            scalar = reduction_from_composition(
-                base, finalize_composition(parts, float(kappa[i])), draws[i]
-            )
+            comp = finalize_composition(parts, float(kappa[i]))
+            scalar = reduction_from_composition(base, comp, draws[i])
             assert batched[i] == pytest.approx(scalar, rel=1e-12, abs=1e-9)
+            # No node reads the composite, so the reduction alone cannot see the
+            # batched pass 3: compare the group values themselves.
+            for g in (G.LEC_PREVENTION, G.LEC_PREVENTION_THREAT_EVENT, G.LEC_PREVENTION_RESISTANCE):
+                arr = batched_eff[g]
+                assert arr is not None
+                assert float(arr[i]) == pytest.approx(
+                    comp.group_effectiveness[g], rel=1e-12, abs=1e-15
+                )

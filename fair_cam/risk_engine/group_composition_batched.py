@@ -216,7 +216,10 @@ def finalize_reduce_batched(
         if not canon.targets:
             continue
         if group in OR_COMPOSITE_GROUPS:
-            # Mirrors the scalar guard: a composite never carries node targets.
+            # Topology tripwire: this loop reads the CANONICAL table (the caller's
+            # per-draw weights arrive as node_weight_arrs), so unlike the scalar
+            # guard it fires only if the canonical topology itself ever gives a
+            # composite node targets.
             raise ValueError(
                 f"composite group {group.value!r} carries node targets "
                 f"{tuple(canon.targets)!r}; its node effect is applied through "

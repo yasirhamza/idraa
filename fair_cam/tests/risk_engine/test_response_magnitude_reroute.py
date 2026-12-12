@@ -101,7 +101,7 @@ def test_response_without_detection_leaves_magnitude_unchanged() -> None:
     assert all(m[node] == 1.0 for node in _NODES)
 
 
-def test_prevention_or_composes_to_tef_and_vuln() -> None:
+def test_prevention_is_routed_per_function_to_tef_and_vuln() -> None:
     """Prevention is routed per function (register C4a): Deterrence -> TEF,
     Resistance -> Vulnerability; the reported composite is still the OR.
 

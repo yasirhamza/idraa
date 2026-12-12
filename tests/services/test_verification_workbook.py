@@ -25,7 +25,7 @@ from idraa.services.verification_workbook import (  # noqa: E402
 # Three REAL FairCamSubFunction slugs in DISTINCT composition groups (so Task 6's
 # composition is non-trivial); all PROBABILITY unit_type per fair_cam
 # SUB_FUNCTION_UNITS:
-#   lec_prev_avoidance     -> LEC_PREVENTION (OR group)
+#   lec_prev_avoidance     -> LEC_PREVENTION_THREAT_EVENT (OR leaf; register C4a)
 #   lec_det_visibility     -> LEC_DETECTION  (AND group)
 #   dsc_prev_communication -> DSC_PREVENTION (AND group)
 
@@ -219,8 +219,11 @@ _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secon
 # composition is non-trivial AND every one of the five engine keys lands
 # non-tautologically (T6 methodology NICE — magnitude + currency branches were
 # previously left at identity, making 3 of the 5 assertions 1.0==1.0 / 0.0==0.0):
-#   c1: lec_prev_avoidance (LEC_PREVENTION, OR) -> threat_event_frequency + vulnerability
-#       + lec_det_visibility (LEC_DETECTION, AND) — exercises the tef/vuln branch.
+#   c1: prevention is routed per function (register C4a), so c1 carries BOTH sides:
+#       lec_prev_avoidance (LEC_PREVENTION_THREAT_EVENT, OR) -> threat_event_frequency
+#       and lec_prev_resistance (LEC_PREVENTION_RESISTANCE, OR) -> vulnerability; an
+#       Avoidance-only c1 would leave the vulnerability check at 1.0 == 1.0.
+#       + lec_det_visibility (LEC_DETECTION, AND).
 #   c2: dsc_prev_communication (DSC_PREVENTION, AND) — single member of a 9-member
 #       AND group, so that group's effectiveness is 0 (an absent AND member is 0.0)
 #       and it does NOT move magnitude on its own.
@@ -237,7 +240,14 @@ _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secon
 #       a realistic per-event dollar capability_value, so currency_subtractor_total
 #       accumulates cap*coverage*reliability != 0.0 (group_composition.py:101).
 _TWO_CONTROL_INPUTS = [
-    ("c1", [("lec_prev_avoidance", 0.8, 1.0, 1.0), ("lec_det_visibility", 0.7, 0.9, 0.95)]),
+    (
+        "c1",
+        [
+            ("lec_prev_avoidance", 0.8, 1.0, 1.0),
+            ("lec_prev_resistance", 0.6, 0.9, 1.0),
+            ("lec_det_visibility", 0.7, 0.9, 0.95),
+        ],
+    ),
     ("c2", [("dsc_prev_communication", 0.6, 1.0, 0.8)]),
     (
         "c3",
@@ -347,7 +357,7 @@ def test_composed_node_multipliers_match_engine(two_control_v3_snapshot, engine_
 # picks up the meta coupling with ZERO code change.
 
 # c_meta: vmc_id_control_monitoring (OR leaf, E_meta > 0 standalone) — the coupler.
-# c_lec:  lec_prev_avoidance (LEC_PREVENTION, OR) -> tef + vuln — the uplifted channel.
+# c_lec:  lec_prev_avoidance (LEC_PREVENTION_THREAT_EVENT, OR) -> tef — the uplifted channel.
 _META_PLUS_LEC_INPUTS = [
     ("c_lec", [("lec_prev_avoidance", 0.8, 1.0, 0.9)]),
     ("c_meta", [("vmc_id_control_monitoring", 0.7, 1.0, 0.9)]),
@@ -2380,9 +2390,9 @@ def test_composition_let_formula_matches_engine_multiplier():
     """Side-by-side: hand-computed 1−E·w vs formula-string evaluation agree.
 
     Fixture: lec_prev_avoidance, cap=0.8, cov=1.0, rel=1.0.
-    Group: LEC_PREVENTION (OR). Canonical TEF weight w=0.8.
+    Group: LEC_PREVENTION_THREAT_EVENT (OR leaf). Canonical TEF weight w=0.8.
     Expected (hand): opeff = 0.8*1.0*1.0 = 0.8 → mult_TEF = 1 − 0.8·0.8 = 0.36
-    Expected (hand): mult_Vuln = 1 − 0.8·0.9 = 0.28
+    Avoidance does not reach Vulnerability (register C4a): no w=0.9 formula.
     """
     run = _let_run(controls_snapshot=[_v3_snap_dict()])
     run.weight_robustness = None
@@ -2416,24 +2426,21 @@ def test_composition_let_formula_matches_engine_multiplier():
     cap, cov, rel = 0.8, 1.0, 1.0
     opeff = cap * cov * rel  # = 0.8
     expected_tef_mult = 1 - opeff * 0.8  # = 0.36 (canonical TEF weight)
-    expected_vuln_mult = 1 - opeff * 0.9  # = 0.28 (canonical Vuln weight)
 
     # Actual: manually evaluate the formula expression with fixture values.
     actual_tef_mult = 1 - cap * cov * rel * 0.8  # reproduces the formula at cell values
-    actual_vuln_mult = 1 - cap * cov * rel * 0.9
 
     # Side-by-side table (printed for report):
     # | Metric              | Expected (hand) | Actual (formula eval) |
     # |---------------------|-----------------|----------------------|
     # | opeff               | 0.8             | 0.8                   |
     # | TEF mult (w=0.8)    | 0.36            | 0.36                  |
-    # | Vuln mult (w=0.9)   | 0.28            | 0.28                  |
     assert actual_tef_mult == pytest.approx(expected_tef_mult, abs=1e-9), (
         f"TEF mult: expected {expected_tef_mult}, got {actual_tef_mult}"
     )
-    assert actual_vuln_mult == pytest.approx(expected_vuln_mult, abs=1e-9), (
-        f"Vuln mult: expected {expected_vuln_mult}, got {actual_vuln_mult}"
-    )
+    # Avoidance is routed to Threat Event Frequency only (register C4a): the
+    # sheet carries no Vulnerability composition formula (w=0.9) for this control.
+    assert not any("1-_xlpm.opeff*0.9)" in f.replace(" ", "") for f in let_formulas), let_formulas
 
 
 def test_workbook_controls_sheet_has_low_base_high_formula_cells():
@@ -2447,8 +2454,8 @@ def test_workbook_controls_sheet_has_low_base_high_formula_cells():
       strictly ordered ``w_low < w_base < w_high`` — the ±2sigma logit
       perturbation always widens the band for any canonical weight in (0, 1).
 
-    Fixture: lec_prev_avoidance → LEC_PREVENTION, 2 nodes (TEF + Vuln)
-    → 6 band endpoint formulas + 2 canonical formulas = 8 total in Controls.
+    Fixture: lec_prev_avoidance → LEC_PREVENTION_THREAT_EVENT, 1 node (TEF;
+    register C4a) → 3 band endpoint formulas + 1 canonical formula in Controls.
     """
     import re
 
