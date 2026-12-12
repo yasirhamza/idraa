@@ -220,7 +220,7 @@ class LibraryEntrySeed(BaseModel):
         unknown = set(v.keys()) - required - allowed_extras
         if unknown:
             raise ValueError(
-                f"calibration_anchor has unknown key(s) {sorted(unknown)!r}; "
+                f"calibration_anchor has unknown key(s) {[k[:64] for k in sorted(unknown)]!r}; "
                 f"only {sorted(required | allowed_extras)!r} are permitted"
             )
         if not required.issubset(v.keys()):
@@ -232,12 +232,19 @@ class LibraryEntrySeed(BaseModel):
             raise ValueError("calibration_anchor.industry must be a non-empty string")
         if industry not in _INDUSTRY_TYPE_VALUES:
             raise ValueError(
-                f"calibration_anchor.industry {industry!r} is not an IndustryType value; "
+                f"calibration_anchor.industry {industry[:64]!r} is not an IndustryType value; "
                 f"allowed: {sorted(_INDUSTRY_TYPE_VALUES)}"
             )
-        if revenue_tier not in _REVENUE_TIER_SLUGS:
+        if not isinstance(revenue_tier, str) or revenue_tier not in _REVENUE_TIER_SLUGS:
+            # Echo at most 64 characters of the rejected value (#287, as #241 does for the
+            # applicable_* items); a non-string is reduced to a bounded repr.
+            got = (
+                repr(revenue_tier[:64])
+                if isinstance(revenue_tier, str)
+                else repr(revenue_tier)[:64]
+            )
             raise ValueError(
                 f"calibration_anchor.revenue_tier must be one of "
-                f"{sorted(_REVENUE_TIER_SLUGS)} (got: {revenue_tier!r})"
+                f"{sorted(_REVENUE_TIER_SLUGS)} (got: {got})"
             )
         return v
