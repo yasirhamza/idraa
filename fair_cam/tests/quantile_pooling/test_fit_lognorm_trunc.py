@@ -19,6 +19,16 @@ from fair_cam.quantile_pooling import QuantilePoolingError, fit_lognorm_trunc
 _FIXTURE_PATH = pathlib.Path(__file__).parent / "fixtures" / "r_oracle_outputs.json"
 _SINGLE_SME_IDS = ["1", "2", "3", "8"]
 
+# Wall-clock budget for the direct fitter calls below (#286). These tests
+# exercise the fitter, not the DeadlineCallback guard: the production default
+# (500 ms, ``wall_clock_ms`` in the fitter signature) stays untouched, but a
+# fit that takes ~60 ms idle runs ~9x slower under CPU oversubscription, so the
+# guard fired in loaded runs. The guard itself is pinned by
+# ``test_deadline_callback_raises_on_timeout`` (``wall_clock_ms=1``), which
+# deliberately keeps its own value. App-side tests get the same treatment from
+# ``tests/conftest.py`` (#36).
+_TEST_BUDGET_MS = 30_000
+
 
 def _load_lognormal_fixtures() -> dict:
     if not _FIXTURE_PATH.exists():
@@ -49,6 +59,7 @@ def test_fit_matches_r_oracle(fid: str) -> None:
         high=inp["high"],
         min_support=inp["min_support"],
         max_support=max_sup,
+        wall_clock_ms=_TEST_BUDGET_MS,
     )
     assert actual.meanlog == pytest.approx(expected["meanlog"], abs=1e-4, rel=1e-4)
     assert actual.sdlog == pytest.approx(expected["sdlog"], abs=1e-4, rel=1e-4)
@@ -56,12 +67,12 @@ def test_fit_matches_r_oracle(fid: str) -> None:
 
 def test_rejects_zero_low() -> None:
     with pytest.raises(QuantilePoolingError, match="must be > 0"):
-        fit_lognorm_trunc(low=0, high=100)
+        fit_lognorm_trunc(low=0, high=100, wall_clock_ms=_TEST_BUDGET_MS)
 
 
 def test_rejects_high_less_than_low() -> None:
     with pytest.raises(QuantilePoolingError, match=">= low"):
-        fit_lognorm_trunc(low=100, high=50)
+        fit_lognorm_trunc(low=100, high=50, wall_clock_ms=_TEST_BUDGET_MS)
 
 
 def test_optimizer_method_pinned_to_nelder_mead(monkeypatch) -> None:
@@ -78,7 +89,7 @@ def test_optimizer_method_pinned_to_nelder_mead(monkeypatch) -> None:
         return real_minimize(*args, **kwargs)
 
     monkeypatch.setattr("fair_cam.quantile_pooling._lognormal.minimize", spy)
-    fit_lognorm_trunc(low=100, high=200)
+    fit_lognorm_trunc(low=100, high=200, wall_clock_ms=_TEST_BUDGET_MS)
     assert captured["method"] == "Nelder-Mead"
     assert captured["x0"] == [0.01, 1.0]
     assert captured["options"]["xatol"] == 1e-6
