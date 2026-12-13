@@ -5,10 +5,12 @@ Wording of pre-existing route/global strings must be embedded verbatim —
 the methodology-approved text is pinned by identity, not paraphrase.
 """
 
+from typing import Any
+
 from idraa.services import _view_model_helpers as vmh
 from idraa.services.run_caveats import CAVEAT_REGISTRY, active_run_caveats
 
-ALL_FLAGS = {
+ALL_FLAGS: dict[str, Any] = {
     "has_cost": True,
     "has_ranges": True,
     "has_zero_reasons": True,
@@ -193,3 +195,48 @@ def test_mean_basis_does_not_affect_other_caveat_bodies():
         if key in ("mean-vs-typical", "fair-share"):
             continue
         assert typical_body[key] == mean_body[key], f"{key} unexpectedly basis-sensitive"
+
+
+# ---- #329: the range sentence names what the range is --------------------------
+
+_SAMPLED_RANGE_SENTENCE = " Ranges show p5-p95 under weight perturbation."
+_FALLBACK_RANGE_SENTENCE = (
+    " Ranges show the lowest and highest of three evaluations (weights at their low, "
+    "typical and high values); they are not percentiles."
+)
+
+
+def _provenance_body(**overrides: Any) -> str:
+    result = active_run_caveats(**{**ALL_FLAGS, **overrides})
+    return str(next(e["body"] for e in result["entries"] if e["key"] == "weight-provenance"))
+
+
+def test_range_sentence_is_p5_p95_when_ensemble_was_sampled():
+    # Sampled-path pin (byte-identical to before #329): no state passed (legacy
+    # callers / legacy runs with no state recorded) and state "ok" both keep it.
+    assert _provenance_body().endswith(_SAMPLED_RANGE_SENTENCE)
+    assert _provenance_body(wr_state=None).endswith(_SAMPLED_RANGE_SENTENCE)
+    assert _provenance_body(wr_state="ok").endswith(_SAMPLED_RANGE_SENTENCE)
+
+
+def test_range_sentence_names_three_evaluations_on_the_insufficient_budget_fallback():
+    body = _provenance_body(wr_state="insufficient_budget")
+    assert body.endswith(_FALLBACK_RANGE_SENTENCE)
+    # The fallback range is the lowest and highest of three deterministic
+    # evaluations, never a percentile band: the sampled wording must not appear.
+    assert "p5-p95" not in body
+    assert "weight perturbation" not in body
+
+
+def test_fallback_state_without_ranges_adds_no_range_sentence():
+    # has_ranges gates the sentence entirely; the state only picks its wording.
+    body = _provenance_body(wr_state="insufficient_budget", has_ranges=False)
+    assert "Ranges show" not in body
+
+
+def test_state_only_changes_the_range_sentence():
+    sampled = _provenance_body(wr_state="ok")
+    fallback = _provenance_body(wr_state="insufficient_budget")
+    assert sampled.removesuffix(_SAMPLED_RANGE_SENTENCE) == fallback.removesuffix(
+        _FALLBACK_RANGE_SENTENCE
+    )
