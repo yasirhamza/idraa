@@ -14,7 +14,7 @@
   <h2 class="text-h3 text-ink-1 mb-1">Controls applied at run time
     {% if controls_overridden %}<span class="badge badge-warning ml-2">Overridden from scenario default</span>{% endif %}
   </h2>
-  <p class="text-micro text-ink-3 mb-3">Frozen at execution; re-runs reproduce from this exact state.</p>
+  <p class="text-micro text-ink-3 mb-3">Records the controls this run used; a re-run uses the controls in effect when it starts, so its results can differ.</p>
   {% if has_reinterpreted_v2_snapshot %}
     <div role="alert" class="alert alert-warning my-2">
       <div>

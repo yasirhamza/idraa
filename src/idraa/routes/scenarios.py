@@ -108,6 +108,7 @@ from idraa.routes.scenario_form_helpers import (
     form_defaults,
     form_from_scenario,
     load_attack_form_context,
+    load_inherited_controls,
     load_overlay_options,
     parse_expected_row_version,
     parse_scenario_form,
@@ -349,6 +350,9 @@ async def new_scenario_form(
     """
     overlay_options = await load_overlay_options(db, user.organization_id)
     available_controls = await ControlRepo(db).list_for_org(user.organization_id)
+    # #304: nothing is checked on a fresh create form, so every effective
+    # org-wide control is inherited. After list_for_org (session stickiness).
+    inherited_controls = await load_inherited_controls(db, user.organization_id, [])
     # Issue #475 T9: no scenario yet on the create form — no submitted rows either.
     attack_ctx = await load_attack_form_context(db)
     threat_community_groups = await ThreatCommunityService(
@@ -399,6 +403,7 @@ async def new_scenario_form(
             "form": defaults,
             "overlay_options": overlay_options,
             "available_controls": available_controls,
+            "inherited_controls": inherited_controls,
             "threat_category_choices": THREAT_CATEGORY_CHOICES,
             "threat_community_groups": threat_community_groups,
             "asset_class_choices": ASSET_CLASS_CHOICES,
@@ -454,6 +459,9 @@ async def create_scenario(
 
     overlay_options = await load_overlay_options(db, user.organization_id)
     available_controls = await ControlRepo(db).list_for_org(user.organization_id)
+    # #304: every re-render below lists the org-wide controls the SUBMITTED selection
+    # does not check. After list_for_org (session stickiness).
+    inherited_controls = await load_inherited_controls(db, user.organization_id, control_ids_list)
     create_org = await db.get(Organization, user.organization_id)
     # TAL (Task 7): fetched once per handler, reused by every 422 re-render below.
     threat_community_groups = await ThreatCommunityService(
@@ -482,6 +490,7 @@ async def create_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=[]),
             errors=[str(exc)],
             status_code=422,
@@ -500,6 +509,7 @@ async def create_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[
                 f"Entry currency {entry_currency!r} is not available. Configure an FX rate first."
@@ -520,6 +530,7 @@ async def create_scenario(
                 overlay_options=overlay_options,
                 threat_community_groups=threat_community_groups,
                 available_controls=available_controls,
+                inherited_controls=inherited_controls,
                 attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
                 errors=[f"Entry currency {entry_currency!r} rate disappeared; try again."],
                 status_code=422,
@@ -559,6 +570,7 @@ async def create_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=errors,
             status_code=422,
@@ -587,6 +599,7 @@ async def create_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[str(exc)],
             status_code=422,
@@ -625,6 +638,7 @@ async def create_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[message],
             status_code=422,
@@ -666,6 +680,7 @@ async def create_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[str(exc)],
             status_code=422,
@@ -783,13 +798,10 @@ async def _view_scenario_context(
         return None
 
     # #299: the org-wide controls this scenario inherits (effective ones it does
-    # not link explicitly). Display only: id + name are read, so skip the
-    # assignment rows.
-    org_wide = await ControlRepo(db).list_org_wide_meta(
-        user.organization_id, with_assignments=False
+    # not link explicitly).
+    inherited_controls = await load_inherited_controls(
+        db, user.organization_id, [c.id for c in scenario.mitigating_controls]
     )
-    linked_ids = {c.id for c in scenario.mitigating_controls}
-    inherited_controls = [c for c in org_wide if c.id not in linked_ids]
 
     # P2c §6.3: nudge un-adopted recommended controls from the source library entry.
     # Custom scenarios (no library_pin) get an empty list → the panel renders nothing.
@@ -1014,14 +1026,11 @@ async def _edit_form_context(db: AsyncSession, user: User, scenario: Scenario) -
         c for c in scenario.mitigating_controls if c.id not in available_ids
     ]
     # #299: the org-wide controls this scenario inherits (effective ones it does
-    # not link explicitly). Display only: id + name are read, so skip the
-    # assignment rows. Runs after list_for_org so a row both lists share keeps
+    # not link explicitly). Runs after list_for_org so a row both lists share keeps
     # its loaded assignments (see list_org_wide_meta on session stickiness).
-    org_wide = await ControlRepo(db).list_org_wide_meta(
-        user.organization_id, with_assignments=False
+    inherited_controls = await load_inherited_controls(
+        db, user.organization_id, [c.id for c in scenario.mitigating_controls]
     )
-    linked_ids = {c.id for c in scenario.mitigating_controls}
-    inherited_controls = [c for c in org_wide if c.id not in linked_ids]
     # Issue #475 T9: render the scenario's existing mappings as initial rows.
     attack_ctx = await load_attack_form_context(db, scenario=scenario)
     threat_community_groups = await ThreatCommunityService(
@@ -1212,6 +1221,9 @@ async def update_scenario(
 
     overlay_options = await load_overlay_options(db, user.organization_id)
     available_controls = await ControlRepo(db).list_for_org(user.organization_id)
+    # #304: every re-render below lists the org-wide controls the SUBMITTED selection
+    # does not check (not the stored links). After list_for_org (session stickiness).
+    inherited_controls = await load_inherited_controls(db, user.organization_id, control_ids_list)
     update_org = await db.get(Organization, user.organization_id)
     # TAL (Task 7): fetched once per handler, reused by every 422/409 re-render below.
     threat_community_groups = await ThreatCommunityService(
@@ -1237,6 +1249,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, scenario=scenario),
             errors=[str(exc)],
             status_code=422,
@@ -1263,6 +1276,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=["expected_row_version: missing or invalid hidden form field"],
             status_code=422,
@@ -1294,6 +1308,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=errors,
             status_code=422,
@@ -1322,6 +1337,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[str(exc)],
             status_code=422,
@@ -1346,6 +1362,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[
                 "Another user updated this scenario — please reload and "
@@ -1375,6 +1392,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[message],
             status_code=422,
@@ -1443,6 +1461,7 @@ async def update_scenario(
             overlay_options=overlay_options,
             threat_community_groups=threat_community_groups,
             available_controls=available_controls,
+            inherited_controls=inherited_controls,
             attack_ctx=await load_attack_form_context(db, submitted_ids=technique_ids),
             errors=[str(exc)],
             status_code=422,

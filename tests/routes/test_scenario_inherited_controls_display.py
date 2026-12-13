@@ -27,6 +27,7 @@ from idraa.models.enums import ControlDomain, ControlImplementationStage
 from idraa.models.scenario import Scenario
 from idraa.models.scenario_control import ScenarioControl
 from idraa.services.runs import RunService
+from tests.conftest import csrf_post
 
 SENTENCE = "Only their VMC/DSC functions apply here"
 # The mechanism clause that follows the sentence on every scenario surface: an inherited
@@ -332,3 +333,174 @@ async def test_run_create_preview_inherited_map_equals_the_run_freeze(
         frozen = run.inherited_control_ids_per_scenario
         assert frozen is not None
         assert frozen == {str(s.id): sorted(shown[str(s.id)]) for s in selected}
+
+
+# ---- #304: the inherited list survives create GET and every error re-render ----
+
+
+def _scenario_payload(**over: Any) -> dict[str, Any]:
+    """A form body ``parse_scenario_form`` accepts; ``over`` breaks or extends it."""
+    return {
+        "name": "Re-render probe",
+        "threat_category": "ransomware",
+        "threat_community": "cybercriminals",
+        "tef_low": "0.1",
+        "tef_mode": "0.5",
+        "tef_high": "2.0",
+        "vuln_low": "0.2",
+        "vuln_mode": "0.4",
+        "vuln_high": "0.6",
+        "pl_low": "50000",
+        "pl_mode": "250000",
+        "pl_high": "2000000",
+        **over,
+    }
+
+
+def _links(block: str, *controls: Control) -> list[bool]:
+    """Whether each control is linked from the inherited block, in argument order."""
+    return [f"/controls/{c.id}" in block for c in controls]
+
+
+@pytest.mark.asyncio
+async def test_create_form_lists_every_effective_org_wide_control(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    """Nothing is selected on a fresh create form, so BOTH org-wide controls are
+    inherited (the edit form hides only the ones the scenario links)."""
+    client, _s, pm, sat = org_wide_pair
+    r = await client.get("/scenarios/new")
+    assert r.status_code == 200
+    block = _inherited_block(r.text)
+    assert _links(block, pm, sat) == [True, True]
+    assert SENTENCE in r.text
+    assert "<input" not in block  # still read-only
+
+
+@pytest.mark.asyncio
+async def test_create_form_has_no_inherited_block_without_an_org_wide_control(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    seed_control_factory: Any,
+    db_session: AsyncSession,
+) -> None:
+    client, org_id = authed_analyst
+    await seed_control_factory(name="Plain", organization_id=org_id)
+    await db_session.commit()
+    r = await client.get("/scenarios/new")
+    assert r.status_code == 200
+    assert HEADING not in r.text
+
+
+@pytest.mark.asyncio
+async def test_create_form_inherited_list_is_org_scoped(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    seed_control_factory: Any,
+) -> None:
+    client, _org_id = authed_analyst
+    foreign = await seed_control_factory(
+        name="Foreign Org-Wide", domain=ControlDomain.VARIANCE_MANAGEMENT
+    )
+    foreign.org_wide_meta = True
+    await db_session.commit()
+    r = await client.get("/scenarios/new")
+    assert r.status_code == 200
+    assert "Foreign Org-Wide" not in r.text
+    assert HEADING not in r.text
+
+
+@pytest.mark.asyncio
+async def test_create_422_rerender_keeps_the_inherited_list(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    client, _s, pm, sat = org_wide_pair
+    r = await csrf_post(
+        client, "/scenarios", _scenario_payload(tef_low="not-a-number"), follow_redirects=False
+    )
+    assert r.status_code == 422
+    assert _links(_inherited_block(r.text), pm, sat) == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_create_422_rerender_inherits_only_what_the_submission_did_not_check(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    """The analyst just checked Patch Mgmt: it is linked, so not ALSO inherited;
+    SAT stays inherited."""
+    client, _s, pm, sat = org_wide_pair
+    r = await csrf_post(
+        client,
+        "/scenarios",
+        _scenario_payload(tef_low="not-a-number", mitigating_control_ids=[str(pm.id)]),
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _links(_inherited_block(r.text), pm, sat) == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_update_422_rerender_builds_the_list_from_the_submitted_selection(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    """Stored: S links Patch Mgmt. Submitted: SAT checked, Patch Mgmt unchecked.
+    The re-render shows what the form now says, not what is stored: Patch Mgmt is
+    inherited again and SAT, just checked, is not."""
+    client, s, pm, sat = org_wide_pair
+    r = await csrf_post(
+        client,
+        f"/scenarios/{s.id}",
+        _scenario_payload(
+            tef_low="not-a-number",
+            mitigating_control_ids=[str(sat.id)],
+            expected_row_version=str(s.row_version),
+        ),
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _links(_inherited_block(r.text), pm, sat) == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_update_422_rerender_with_nothing_checked_lists_every_org_wide_control(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    client, s, pm, sat = org_wide_pair
+    r = await csrf_post(
+        client,
+        f"/scenarios/{s.id}",
+        _scenario_payload(tef_low="not-a-number", expected_row_version=str(s.row_version)),
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _links(_inherited_block(r.text), pm, sat) == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_update_409_rerender_keeps_the_inherited_list_from_the_submission(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    client, s, pm, sat = org_wide_pair
+    r = await csrf_post(
+        client,
+        f"/scenarios/{s.id}",
+        _scenario_payload(mitigating_control_ids=[str(sat.id)], expected_row_version="999"),
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+    assert _links(_inherited_block(r.text), pm, sat) == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_rerender_ignores_a_submitted_id_that_is_not_a_uuid(
+    org_wide_pair: tuple[AsyncClient, Scenario, Control, Control],
+) -> None:
+    """A tampered checkbox value must not break the re-render or hide a control."""
+    client, _s, pm, sat = org_wide_pair
+    r = await csrf_post(
+        client,
+        "/scenarios",
+        _scenario_payload(tef_low="not-a-number", mitigating_control_ids=["not-a-uuid"]),
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _links(_inherited_block(r.text), pm, sat) == [True, True]

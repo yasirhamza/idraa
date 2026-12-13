@@ -22,11 +22,13 @@
         Download a starting point — the CSV template and JSON sample each
         contain one fully-populated example row.
       </p>
+      {# hx-boost="false": file downloads opt out of the global <body hx-boost="true">,
+         else HTMX swaps the attachment body into the page instead of downloading it (#310). #}
       <div class="flex gap-2 flex-wrap">
-        <a href="/scenarios/import/template.csv" class="btn btn-sm btn-outline">
+        <a href="/scenarios/import/template.csv" hx-boost="false" class="btn btn-sm btn-outline">
           Download CSV template
         </a>
-        <a href="/scenarios/import/sample.json" class="btn btn-sm btn-outline">
+        <a href="/scenarios/import/sample.json" hx-boost="false" class="btn btn-sm btn-outline">
           Download JSON sample
         </a>
       </div>
