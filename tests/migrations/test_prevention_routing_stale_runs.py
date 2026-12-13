@@ -92,6 +92,9 @@ async def _seed(async_url: str) -> dict[str, str]:
       r_empty                COMPLETED, empty snapshot, no controls                    -> not
       r_v1                   COMPLETED, V1-shaped snapshot, ids name res_ctl           -> flagged
       r_v1_other             COMPLETED, V1-shaped snapshot, ids name other_ctl         -> not
+      r_v1_removed           COMPLETED, V1-shaped snapshot, ids name removed_v1 whose
+                             Resistance row is deleted after the run (no longer a
+                             carrier, so the fallback finds nothing)                   -> not
       r_foreign              COMPLETED, empty snapshot, ids name org 2's foreign_ctl   -> not
       r_removed              COMPLETED, V3 snapshot shows Resistance on a control whose row
                              is deleted after the run                                  -> flagged
@@ -131,6 +134,7 @@ async def _seed(async_url: str) -> dict[str, str]:
 
             res_ctl, av_ctl, det_ctl = _control(org), _control(org), _control(org)
             other_ctl, removed, foreign = _control(org), _control(org), _control(org2)
+            removed_v1 = _control(org)
             await db.flush()
             rows = [
                 (res_ctl, FairCamSubFunction.LEC_PREV_RESISTANCE),
@@ -138,6 +142,7 @@ async def _seed(async_url: str) -> dict[str, str]:
                 (det_ctl, FairCamSubFunction.LEC_PREV_DETERRENCE),
                 (other_ctl, FairCamSubFunction.LEC_DET_VISIBILITY),
                 (removed, FairCamSubFunction.LEC_PREV_RESISTANCE),
+                (removed_v1, FairCamSubFunction.LEC_PREV_RESISTANCE),
                 (foreign, FairCamSubFunction.LEC_PREV_RESISTANCE),
             ]
             for c, sf in rows:
@@ -190,6 +195,7 @@ async def _seed(async_url: str) -> dict[str, str]:
                     "type": "technical",
                 }
             ]
+            v1_removed = [{**v1[0], "control_id": str(removed_v1.id)}]
             done = RunStatus.COMPLETED
             _run("r_res", [res_ctl], done, snapshot=snap_res)
             _run("r_av", [av_ctl], done, snapshot=[_v3_snapshot(av_ctl.id, [AV])])
@@ -208,12 +214,13 @@ async def _seed(async_url: str) -> dict[str, str]:
             _run("r_empty", [], done, snapshot=[])
             _run("r_v1", [res_ctl], done, snapshot=v1)
             _run("r_v1_other", [other_ctl], done, snapshot=v1)
+            _run("r_v1_removed", [removed_v1], done, snapshot=v1_removed)
             _run("r_foreign", [foreign], done, snapshot=[])
             _run("r_removed", [removed], done, snapshot=[_v3_snapshot(removed.id, [RES])])
             await db.flush()
             await db.execute(
                 sa.delete(ControlFunctionAssignment).where(
-                    ControlFunctionAssignment.control_id == removed.id
+                    ControlFunctionAssignment.control_id.in_([removed.id, removed_v1.id])
                 )
             )
             await db.commit()
@@ -267,6 +274,7 @@ UNFLAGGED_KEYS = (
     "r_failed",
     "r_empty",
     "r_v1_other",
+    "r_v1_removed",
     "r_foreign",
 )
 
@@ -285,7 +293,8 @@ def test_only_completed_unstale_affected_runs_are_flagged(
     for key in UNFLAGGED_KEYS:
         assert _is_stale(alembic_engine, seeded[key]) is False, key
     assert _is_stale(alembic_engine, seeded["r_already"]) is True  # was already stale
-    # Current carriers: res_ctl, av_ctl, det_ctl, foreign (removed lost its row) -> controls=4;
+    # Current carriers: res_ctl, av_ctl, det_ctl, foreign (removed / removed_v1 lost their
+    # rows) -> controls=4;
     # flagged = 5; r_already neither rewritten nor counted.
     assert COUNTER.format(c=4, f=5) in err
     assert NAME_SENTINEL not in err

@@ -219,9 +219,10 @@ from idraa.services.verification_workbook import composed_node_multipliers  # no
 _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secondary_loss"}
 
 # Controls whose sub_functions span DISTINCT composition groups so the
-# composition is non-trivial. Of the five engine keys, three land off identity
-# (threat_event_frequency, vulnerability, currency_subtractor_total); primary_loss
-# and secondary_loss stay at exactly 1.0 (see c3 below):
+# composition is non-trivial. All five engine keys land off identity
+# (threat_event_frequency, vulnerability, primary_loss, secondary_loss,
+# currency_subtractor_total); c1-c3 alone leave primary_loss and secondary_loss at
+# exactly 1.0 (see c3 below), and c4 is what moves them:
 #   c1: prevention is routed per function (register C4a), so c1 carries BOTH sides:
 #       lec_prev_avoidance (LEC_PREVENTION_THREAT_EVENT, OR) -> threat_event_frequency
 #       and lec_prev_resistance (LEC_PREVENTION_RESISTANCE, OR) -> vulnerability; an
@@ -244,6 +245,10 @@ _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secon
 #       c3 also carries lec_resp_loss_reduction (the only CURRENCY sub-function) with
 #       a realistic per-event dollar capability_value, so currency_subtractor_total
 #       accumulates cap*coverage*reliability != 0.0 (group_composition.py:101).
+#   c4: completes the Detection AND group (c1 holds visibility; c4 adds monitoring and
+#       recognition) and adds a Response member (lec_resp_resilience), so the
+#       Detection-Response AND pair is non-zero and moves primary_loss / secondary_loss
+#       off 1.0 — without it those two keys compare 1.0 == 1.0 and prove nothing.
 _TWO_CONTROL_INPUTS = [
     (
         "c1",
@@ -263,6 +268,14 @@ _TWO_CONTROL_INPUTS = [
             ("dsc_corr_misaligned", None, 0.0, 0.0, "vmc_corr_implementation"),
             # CURRENCY Loss-Reduction -> currency_subtractor_total (per-event $).
             ("lec_resp_loss_reduction", 25000.0, 1.0, 0.9),
+        ],
+    ),
+    (
+        "c4",
+        [
+            ("lec_det_monitoring", 0.8, 1.0, 0.9),
+            ("lec_det_recognition", 0.7, 1.0, 0.95),
+            ("lec_resp_resilience", 0.7, 1.0, 0.9),
         ],
     ),
 ]
@@ -347,6 +360,11 @@ def test_composed_node_multipliers_match_engine(two_control_v3_snapshot, engine_
     native_control_aware.py:124 runs), NOT re-called inside this assertion."""
     result = composed_node_multipliers(two_control_v3_snapshot)
     assert set(result) == _CANON_KEYS | {"currency_subtractor_total"}
+    # Non-vacuity (#332): every compared quantity must sit off its identity, else the
+    # comparison below is 1.0 == 1.0 (or 0.0 == 0.0) and proves nothing about that key.
+    for key in _CANON_KEYS:
+        assert engine_applied_mults[key] < 1.0, f"{key} is at identity in the engine fixture"
+    assert engine_applied_mults["currency_subtractor_total"] > 0.0
     for key in _CANON_KEYS | {"currency_subtractor_total"}:
         assert result[key] == pytest.approx(engine_applied_mults[key])
 
@@ -1991,7 +2009,9 @@ def test_aggregate_let_collect_availability_threads_per_scenario_effect():
         },
     )
 
-    in_excel, summary_only, _m, _kex, _nex = _agg_let_collect_scenarios(run, k=10)
+    in_excel, summary_only, _m, _kex, _nex = _agg_let_collect_scenarios(
+        run, k=10, routing_current=True
+    )
 
     # Both PERT scenarios (no BETA in magnitude slot) must be reconstructible.
     assert len(in_excel) == 2, (

@@ -857,6 +857,121 @@ async def test_aggregate_run_detail_renders_weight_robustness_range_and_marker(
     )
 
 
+async def _seed_aggregate_run_with_wr(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    seed_user: Any,
+    seed_scenario_factory: Callable[..., Awaitable[Any]],
+    wr: dict[str, Any],
+    tag: str,
+) -> RiskAnalysisRun:
+    """Seed a COMPLETED AGGREGATE run carrying ``wr`` as its weight_robustness blob."""
+    from datetime import UTC, datetime
+
+    from idraa.models.risk_analysis_run import RunType
+
+    _, org_id = authed_analyst
+    s1 = await seed_scenario_factory(
+        name=f"{tag}-s1", organization_id=org_id, created_by=seed_user.id
+    )
+    s2 = await seed_scenario_factory(
+        name=f"{tag}-s2", organization_id=org_id, created_by=seed_user.id
+    )
+    s1_id, s2_id = str(s1.id), str(s2.id)
+    run = RiskAnalysisRun(
+        id=uuid.uuid4(),
+        organization_id=org_id,
+        mc_iterations=200,
+        inputs_hash=f"{tag}-" + uuid.uuid4().hex[:8],
+        controls_snapshot=[],
+        control_ids_used=[],
+        status=RunStatus.COMPLETED,
+        run_type=RunType.AGGREGATE,
+        created_by=seed_user.id,
+        simulation_results=_agg_sr_with_tail((s1_id, s2_id)),
+        weight_robustness=wr,
+        completed_at=datetime.now(UTC),
+        aggregate_scenario_ids=[s1_id, s2_id],
+        aggregate_control_ids_per_scenario={s1_id: [], s2_id: []},
+    )
+    db_session.add(run)
+    await db_session.commit()
+    await db_session.refresh(run)
+    return run
+
+
+@pytest.mark.asyncio
+async def test_aggregate_sampled_ensemble_labels_ranges_p5_p95(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    seed_user: Any,
+    seed_scenario_factory: Callable[..., Awaitable[Any]],
+) -> None:
+    """#329 sampled-path pin: a state="ok" run keeps the p5-p95 labels, in the
+    control-ledger column header and in the weight-provenance caveat."""
+    run = await _seed_aggregate_run_with_wr(
+        authed_analyst,
+        db_session,
+        seed_user,
+        seed_scenario_factory,
+        _weight_robustness_blob_with_flipped_pair(),
+        "wr-sampled-label",
+    )
+    client, _ = authed_analyst
+    resp = await client.get(f"/runs/{run.id}")
+    assert resp.status_code == 200
+    html = resp.text
+    assert "Range (p5–p95)" in html
+    assert "Ranges show p5-p95 under weight perturbation." in html
+    assert "three evaluations" not in html
+
+
+@pytest.mark.asyncio
+async def test_aggregate_insufficient_budget_fallback_does_not_claim_percentiles(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    seed_user: Any,
+    seed_scenario_factory: Callable[..., Awaitable[Any]],
+) -> None:
+    """#329: on the insufficient-budget fallback the ranges are the lowest and
+    highest of three deterministic evaluations, not a p5-p95 band, so neither
+    the control-ledger column header nor the caveat may say p5-p95."""
+    wr = _weight_robustness_blob_with_flipped_pair()
+    wr.update(
+        {
+            "state": "insufficient_budget",
+            "indistinguishable_pairs": [],
+            "rank_stability_available": False,
+            "kendall_tau_p50": None,
+            "topk_preservation_k": None,
+            "topk_preservation_prob": None,
+            "draws_used": 0,
+            "degraded": True,
+        }
+    )
+    for cell in wr["per_control"].values():
+        cell["stability_class"] = "not_assessed"
+    run = await _seed_aggregate_run_with_wr(
+        authed_analyst,
+        db_session,
+        seed_user,
+        seed_scenario_factory,
+        wr,
+        "wr-fallback-label",
+    )
+    client, _ = authed_analyst
+    resp = await client.get(f"/runs/{run.id}")
+    assert resp.status_code == 200
+    html = resp.text
+    assert "Range (low–high of three evaluations)" in html
+    assert (
+        "Ranges show the lowest and highest of three evaluations (weights at their low, "
+        "typical and high values); they are not percentiles."
+    ) in html
+    assert "Range (p5–p95)" not in html
+    assert "p5-p95" not in html
+
+
 @pytest.mark.asyncio
 async def test_single_run_detail_renders_weight_robustness_range(
     authed_analyst: tuple[AsyncClient, uuid.UUID],

@@ -274,7 +274,7 @@
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/threat_communities.py", "line": 58, "pattern": "# strict mypy: typed Select (`from sqlalchemy import Select`)", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/totp.py", "line": 21, "pattern": "def verify_totp_step(", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/users.py", "line": 159, "pattern": "async def guarded_admin_disarm(", "regex": false},
-  {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/verification_workbook.py", "line": 51, "pattern": "# Spreadsheet formula/CSV-injection triggers: a leading char in this set, or a", "regex": false},
+  {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/verification_workbook.py", "line": 52, "pattern": "# Spreadsheet formula/CSV-injection triggers: a leading char in this set, or a", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/webauthn_service.py", "line": 66, "pattern": "def verify_registration(", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/wizard_finalize.py", "line": 759, "pattern": "\"low\": row[\"low\"],", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/templates/account/_totp.html", "line": 12, "pattern": "<div class=\"bg-white inline-block p-2\">{{ qr_svg | safe }}</div>", "regex": false},

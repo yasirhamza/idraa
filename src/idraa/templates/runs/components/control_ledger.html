@@ -45,7 +45,9 @@
             <tr class="bg-surface-2">
               <th class="text-meta uppercase">Control</th>
               <th class="text-right text-meta uppercase">Fair share / yr</th>
-              <th class="text-right text-meta uppercase">Range (p5–p95)</th>
+              {#- #329: the insufficient-budget fallback's range is the lowest/highest of
+                  three deterministic evaluations, not a p5-p95 band. -#}
+              <th class="text-right text-meta uppercase">{% if _wr and _wr.state == "insufficient_budget" %}Range (low–high of three evaluations){% else %}Range (p5–p95){% endif %}</th>
               <th class="text-right text-meta uppercase">If removed</th>
               <th class="text-meta uppercase">Ranking</th>
             </tr>
