@@ -62,19 +62,13 @@ async def invite_user(
     return user
 
 
-async def get_user(
-    db: AsyncSession, user_id: uuid.UUID, org_id: uuid.UUID | None = None
-) -> User | None:
-    """Fetch a user by id, org-scoped when ``org_id`` is passed.
+async def get_user(db: AsyncSession, user_id: uuid.UUID, org_id: uuid.UUID) -> User | None:
+    """Fetch a user by id within ``org_id``.
 
-    The ``org_id``-less call (legacy) does a bare primary-key lookup. The
-    org-scoped call filters ``organization_id == org_id`` and returns ``None``
-    for a cross-org id — this closes a latent IDOR on the admin user routes
-    (#296). New callers MUST pass ``org_id``; the optional default exists only
-    so the signature stays backward-compatible until all call sites migrate.
+    Filters ``organization_id == org_id`` and returns ``None`` for a cross-org
+    id, exactly like a missing one — this closes the latent IDOR on the admin
+    user routes (#296).
     """
-    if org_id is None:
-        return await db.get(User, user_id)
     return await _get_user_for_org(db, user_id, org_id)
 
 

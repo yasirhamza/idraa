@@ -434,7 +434,7 @@ docstring).
   and `/set-active`, §5). An admin cannot demote or deactivate themselves
   (`routes/users.py:280-287`), and disarming the last active admin is refused inside the
   write itself — `guarded_admin_disarm`'s UPDATE re-checks that another active admin
-  remains (`routes/users.py:321-344`, `services/users.py:159-194`, idraa#83). The role is
+  remains (`routes/users.py:321-344`, `services/users.py:153-188`, idraa#83). The role is
   re-read from the `users` row on every request (`middleware/session.py:58-60`), so a
   demotion takes effect on the next request; deactivation also revokes live sessions
   (cited in §3). Measured 2026-10-23: REVIEWER is named only in the same
