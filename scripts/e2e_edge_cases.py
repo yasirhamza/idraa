@@ -286,7 +286,8 @@ def main() -> int:
         api.get(f"{BASE}/")
         csrf_token = ""
         for c in context.cookies():
-            if c.get("name") == "csrf_token":
+            # "__Host-csrf_token" on a Secure deployment (#294), "csrf_token" over http.
+            if c.get("name") in ("__Host-csrf_token", "csrf_token"):
                 csrf_token = c.get("value") or ""
         log(f"    csrf_token={csrf_token[:30]}...")
 

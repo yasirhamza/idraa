@@ -2269,6 +2269,40 @@ def test_controls_economics_weight_robustness_not_assessed_note() -> None:
     )
 
 
+def test_controls_economics_fallback_ranges_are_disclosed_as_three_evaluations() -> None:
+    """On the insufficient-budget fallback the PDF prints per-control ranges; the legend
+    must say they are three evaluations (not percentiles) and the skipped-check note must
+    appear beside the table, not only when the table is empty."""
+    from idraa.services._view_model_helpers import process_weight_robustness_for_display
+
+    def _wr(state: str) -> dict[str, Any]:
+        return {
+            "headline": {"reduction_p5": 80.0, "reduction_p50": 100.0, "reduction_p95": 120.0},
+            "per_control": {
+                "c1": {"reduction_p5": 80.0, "reduction_p50": 100.0, "reduction_p95": 120.0}
+            },
+            "indistinguishable_pairs": [],
+            "state": state,
+            "draws_used": 4,
+        }
+
+    def _text(state: str) -> str:
+        processed = process_weight_robustness_for_display(_wr(state), lambda v: v, "USD")
+        pdf = render_executive_pdf(_t5_aggregate_data(weight_robustness=processed))
+        return re.sub(r"\s+", " ", " ".join(_extract_pages(pdf)))
+
+    fallback = _text("insufficient_budget")
+    assert "Estimated value per control (range)" in fallback, "fixture must render the table"
+    assert "lowest and highest of three evaluations" in fallback
+    assert "they are not percentiles" in fallback
+    assert "Ranking-stability check skipped" in fallback and "K=4" in fallback
+
+    sampled = _text("ok")
+    assert "Estimated value per control (range)" in sampled
+    assert "three evaluations" not in sampled
+    assert "Ranking-stability check skipped" not in sampled
+
+
 def test_controls_economics_cost_summary_none_shows_not_available() -> None:
     """T5(a): when cost_summary=None the section renders
     'Cost data not available for this run'."""

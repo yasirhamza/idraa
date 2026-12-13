@@ -65,9 +65,9 @@ _FAIR_SHARE_BODY_MEAN: str = (
 # run_weight_ensemble) reports the lowest and highest of three deterministic
 # evaluations (weights at their low / typical / high values), which is not a
 # percentile band.
-_INSUFFICIENT_BUDGET_STATE: str = "insufficient_budget"
+INSUFFICIENT_BUDGET_STATE: str = "insufficient_budget"
 _RANGE_SENTENCE_SAMPLED: str = " Ranges show p5-p95 under weight perturbation."
-_RANGE_SENTENCE_THREE_EVALUATIONS: str = (
+RANGE_SENTENCE_THREE_EVALUATIONS: str = (
     " Ranges show the lowest and highest of three evaluations (weights at their "
     "low, typical and high values); they are not percentiles."
 )
@@ -231,8 +231,8 @@ def active_run_caveats(
                 disclaimer = CONTROL_WEIGHT_PROVENANCE_DISCLAIMER_BASE
             if not has_ranges:
                 range_sentence = ""
-            elif wr_state == _INSUFFICIENT_BUDGET_STATE:
-                range_sentence = _RANGE_SENTENCE_THREE_EVALUATIONS
+            elif wr_state == INSUFFICIENT_BUDGET_STATE:
+                range_sentence = RANGE_SENTENCE_THREE_EVALUATIONS
             else:
                 range_sentence = _RANGE_SENTENCE_SAMPLED
             body = f"{disclaimer}{range_sentence}"
