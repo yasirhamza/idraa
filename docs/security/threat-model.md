@@ -656,7 +656,12 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   The only textual hit is an explanatory comment in `app.py:108-113` about a
   CSRF context-var patch that defensively also covers `from_string` *in case
   it's ever called* — it documents an environment capability, not a used
-  one. 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
+  one. Since 2026-12 the sweep is kept by `tests/arch/test_no_template_from_string.py`, an AST
+  walk over `src/idraa` and the non-test `fair_cam` tree that fails on any `from_string`
+  attribute or name, any `render_template_string`, and any call to a `Template` imported from
+  `jinja2`; its allowlist is pinned empty, and mutation tests over synthetic sources show each
+  shape flagged while a comment, a string and `string.Template` are not. Residual: a dynamic
+  lookup (`getattr(env, "from_string")`, `env.template_class(source)`) is not seen. 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
   (`routes/scenarios.py:2412-2414`, consumed at `routes/scenarios.py:2592`) indexes a **fixed
   6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2404`), and
   two more pick one of two literals by a flag (`routes/scenarios.py:3039-3041`, `routes/help.py:134`);
@@ -673,7 +678,9 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   `Environment.from_string()` / `jinja2.Template()` /
   `render_template_string()` with any request-derived string (a "custom
   report template" or "custom email template" feature would be the natural
-  way to reintroduce this class). The security-auditor persona
+  way to reintroduce this class). The plain shapes now fail
+  `tests/arch/test_no_template_from_string.py`; a legitimate use would have to be named in its
+  pinned-empty allowlist, which review sees. The security-auditor persona
   (`CLAUDE.md` → Review ceremony) checks new templating code against this
   invariant explicitly.
 
