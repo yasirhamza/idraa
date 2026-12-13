@@ -248,10 +248,13 @@ docstring).
 ## 4. B3 — CSRF (state-changing request ↔ verified-origin request)
 
 - **T**: session-bound double-submit HMAC pattern (`middleware/csrf.py`).
-  Cookie `csrf_token` = `<nonce>.<HMAC-SHA256(key, nonce || binding)>`
-  (`csrf.py:151-242`): `key` is derived once from `session_secret`
+  Cookie = `<nonce>.<HMAC-SHA256(key, nonce || binding)>`
+  (`csrf.py:170-261`), named `__Host-csrf_token` when the app runs with Secure
+  cookies (`environment == "prod"`) and plain `csrf_token` otherwise
+  (dev/test over http — a browser rejects a `__Host-` cookie that lacks
+  `Secure`, so the prefix is tied to the Secure flag): `key` is derived once from `session_secret`
   (`derive_csrf_key`, info `idraa-csrf-v2` — tokens signed the pre-2026-09 way
-  never verify), and `binding` (`csrf_binding`, `csrf.py:172-191`) is
+  never verify), and `binding` (`csrf_binding`, `csrf.py:191-210`) is
   `sha256` of the raw `idraa_session` cookie value — read through exactly the
   accessor `SessionMiddleware` authenticates with (`request.cookies.get`,
   last-wins on duplicates; empty = absent) — or a fixed 32-byte anon binding
@@ -259,11 +262,19 @@ docstring).
   (2026-09):** before this, a token proved only "this server minted it", so an
   anonymously minted token rode an authenticated admin write and a session-A
   token rode session B. `HttpOnly=False` (must be JS-readable),
-  `SameSite=Strict`. Validation requires the cookie present and valid **under
+  `SameSite=Strict`. **Cookie name (#294):** the `__Host-` prefix makes a
+  browser accept the cookie only over HTTPS with `Secure`, `Path=/` and no
+  `Domain`, so a sibling subdomain or a plain-HTTP response can neither plant
+  nor shadow it. In prod the middleware reads ONLY `__Host-csrf_token` — a
+  legacy `csrf_token` cookie is never consulted (accepting it would keep the
+  shadowing hole open), so a browser holding only the old cookie is treated as
+  having none (a GET mints the new cookie; an unsafe request gets the
+  cookie-missing 403 below, and HTMX reloads) — and a stale `csrf_token` cookie
+  is expired on the next non-403 response. Validation requires the cookie present and valid **under
   the current binding** and the header-or-form token to
-  `hmac.compare_digest`-match it (`csrf.py:374-405`). A cookie that fails the
+  `hmac.compare_digest`-match it (`csrf.py:396-427`). A cookie that fails the
   current binding is re-minted (every GET after login/logout hands the page a
-  fresh token). Rejections are an opaque 403 (`_forbid`, `csrf.py:440-478`):
+  fresh token). Rejections are an opaque 403 (`_forbid`, `csrf.py:467-505`):
   the body carries no reason; a present-but-stale cookie gets a fresh
   `Set-Cookie` on the 403 (its presence tells only the cookie's own holder
   that their half was stale — not a cross-session oracle), a missing cookie
@@ -274,8 +285,8 @@ docstring).
   inline comments (`routes/register_import.py:45`, `routes/library.py:345-346`)
   state nothing is exempted; fail-closed by design. Non-form JS reads the
   token through `window.idraaCsrfToken()` (`static/js/csrf.js`: the
-  `csrf_token` cookie first — last exact-name match, like the server — then
-  `<meta name="csrf-token">`, `templates/base.html:7`): `<body hx-boost>`
+  `__Host-csrf_token` cookie first, then `csrf_token` — each a last exact-name
+  match, like the server — then `<meta name="csrf-token">`, `templates/base.html:7`): `<body hx-boost>`
   swaps only body + title, so the `<head>` meta can hold a pre-login token
   after a boosted login. A test pins that nothing else reads the meta tag.
 - **What survives if a lower layer fails (GHSA-46jj-823j-mjj9 B4):**
@@ -283,7 +294,7 @@ docstring).
   | If… | Authenticated writes | Still open |
   |---|---|---|
   | SameSite on the CSRF cookie is relaxed | still need a token bound to the victim's session cookie, which a cross-site page can neither read nor compute | pre-login forms (`/login`, `/login/mfa`, `/login/passkey/*`, `/setup`) share the one anon binding, so an attacker-minted anon token is valid there |
-  | a subdomain writes cookies (cookie tossing) | a tossed `csrf_token` is bound to the attacker's session or to anon, so it fails; tossing `idraa_session` too makes the request run AS the attacker (a session swap, not CSRF) | the same pre-login gap: login CSRF is NOT prevented (an earlier design draft's "prevents login CSRF" claim was withdrawn) |
+  | a subdomain writes cookies (cookie tossing) | in prod the CSRF cookie is `__Host-`-prefixed, so a subdomain can neither plant nor shadow it, and a tossed plain `csrf_token` is never read. Where the prefix is absent (dev/test over http), a tossed `csrf_token` is bound to the attacker's session or to anon, so it fails. The prefix does not cover `idraa_session` (not `__Host-`-prefixed): tossing it makes the request run AS the attacker (a session swap, not CSRF) | the same pre-login gap: login CSRF is NOT prevented (an earlier design draft's "prevents login CSRF" claim was withdrawn) |
   | a token leaks | usable only with its own session's cookie | for that session's whole life (14-day absolute TTL, no per-token rotation) |
 
   The open column is §12 items 9–10. Plain (non-HTMX) form POSTs that hit a
@@ -295,20 +306,20 @@ docstring).
   as an unhandled 500 rather than the intended 403. Both `compare_digest`
   call sites in this middleware now guard with `.isascii()` first, rejecting as a normal
   verification failure instead: `verify_csrf_token`'s `sig_hex` check
-  (`csrf.py:233-239`) covers the cookie-signature compare — this one closes
+  (`csrf.py:252-258`) covers the cookie-signature compare — this one closes
   an **unauthenticated 500-on-every-request** class, since `verify_csrf_token`
   runs unconditionally near the top of `dispatch` (even on safe GETs) and
   `sig_hex` is never hex-validated before reaching it (unlike `nonce_hex`);
-  `dispatch`'s `submitted` check (`csrf.py:391-397`) covers the double-submit
+  `dispatch`'s `submitted` check (`csrf.py:413-419`) covers the double-submit
   compare against the form-field-or-header token. Regression:
   `tests/integration/test_csrf_nonascii_token.py`.
 - **DoS ceiling (A4, 2026-08-09)**: this middleware buffers the FULL body of
   every unsafe-method request before the route runs (to replay it for
   downstream form parsing — `_CachedRequest.wrapped_receive`). That buffer is
-  now size-capped: `_read_body_capped` (`csrf.py:122-148`) reads via
+  now size-capped: `_read_body_capped` (`csrf.py:141-167`) reads via
   `request.stream()` under `settings.max_request_body_bytes` (default 8 MB,
   `config.py:384`) and returns a 413 before the whole body is buffered
-  (`csrf.py:329-346`). The cap sits ABOVE `MAX_UPLOAD_BYTES` (5 MB,
+  (`csrf.py:351-368`). The cap sits ABOVE `MAX_UPLOAD_BYTES` (5 MB,
   `routes/deps.py:23`) + multipart framing so legitimate imports pass; a test
   pins that inequality (`tests/unit/test_csrf_body_cap.py`). Before this an
   unauthenticated 50 MB `POST /login` grew RSS ~50 MB before its guaranteed
@@ -1108,11 +1119,12 @@ watching:
 9. **CSRF: pre-login forms share one anon binding (GHSA-46jj-823j-mjj9 B4 residual, 2026-09).**
    `/login`, `/login/mfa`, `/login/passkey/*` and `/setup` bind to the fixed
    anon value, so an attacker-minted anon token is valid there: login CSRF is
-   not prevented, and those forms rest on SameSite=Strict + host-only cookies
-   alone. Follow-up: rename the cookie `__Host-csrf_token` in prod (blocks
-   subdomain cookie tossing outright; every client/test reads the name, so it
-   is its own change), and optionally bind `/login/mfa` to the MFA-pending
-   cookie.
+   not prevented by the binding, and those forms rest on SameSite=Strict + the
+   cookie's host-only scoping alone. The cookie rename is done (#294): in prod
+   the cookie is `__Host-csrf_token`, which blocks subdomain cookie tossing of
+   the CSRF cookie; the shared anon binding REMAINS (an anon token is mintable
+   by anyone and valid on those forms). Follow-up: optionally bind
+   `/login/mfa` to the MFA-pending cookie.
 10. **CSRF: a leaked token lives as long as its session (GHSA-46jj-823j-mjj9 B4 residual).** It is
     bound to one session cookie but not rotated, so a leak is usable for that
     session's 14-day absolute TTL. A forced reload on the first POST after a

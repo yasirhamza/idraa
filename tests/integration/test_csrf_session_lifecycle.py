@@ -234,5 +234,13 @@ def test_js_reads_csrf_only_through_the_helper() -> None:
     loop = helper[helper.index("for (var i = 0") : helper.index("if (found) return found;")]
     assert "=== NAME" in loop and "found = " in loop
     assert "return" not in loop and "decodeURIComponent(" not in helper
+    # #294: the cookie is `__Host-csrf_token` when Secure (prod), `csrf_token`
+    # otherwise. The helper tries the __Host- name first, then the plain one,
+    # then the meta tag — and the names are the middleware's own constants.
+    from idraa.middleware.csrf import CSRF_COOKIE_NAME, CSRF_HOST_COOKIE_NAME
+
+    host_pos = helper.index(f'"{CSRF_HOST_COOKIE_NAME}"')
+    plain_pos = helper.index(f'"{CSRF_COOKIE_NAME}"')
+    assert host_pos < plain_pos < helper.index('meta[name="csrf-token"]')
     base = (root / "templates/base.html").read_text(encoding="utf-8")
     assert base.index("/static/js/csrf.js") < base.index("/static/js/webauthn.js")
