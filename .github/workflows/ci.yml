@@ -211,7 +211,9 @@ jobs:
       # Expression-based check: the original grep idiom NEVER failed
       # (grep -qv on multi-line JSON — plan-gate A-B1/Sec-B1, empirically
       # confirmed). contains() on needs.*.result is the standard idiom.
+      # 'skipped' must fail too (#277), and keep the job's `if: always()` (a skipped
+      # required check does not block a merge). Pinned by tests/arch/test_ci_runtime_smoke_wiring.py.
       - name: Fail if any needed job did not succeed
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
         run: exit 1
       - run: echo "deterministic core green"
