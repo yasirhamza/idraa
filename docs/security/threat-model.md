@@ -1176,8 +1176,10 @@ watching:
     and exactly one job named `ci-success` across the workflows. Residual: the `run:` check
     matches shell shapes, not exit status, so a command that masks its own status inside a
     script or tool a step invokes is not matched (changing those scripts is its own reviewed
-    gate-integrity change), and the pin lives in the same repository as `ci.yml`, so a PR
-    that edits both is a reviewed gate-integrity change.
+    gate-integrity change), nor is a pipeline whose failing command is not the last one
+    (the default `run:` shell is `bash -e` without `pipefail`); and the pin lives in the
+    same repository as `ci.yml`, so a PR that edits both is a reviewed gate-integrity
+    change.
 13. **WebAuthn login: an inactive user's passkey use advances the counter with no
     audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
     `sign_count`/`last_used_at` before its active-user check, and the inactive
