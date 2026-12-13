@@ -538,8 +538,8 @@ Everything numeric in this section is therefore Idraa's.
 
   | parameter | value | node |
   |---|---|---|
-  | `prevention.tef` | 0.8 | Threat Event Frequency |
-  | `prevention.vuln` | 0.9 | Vulnerability |
+  | `prevention.tef` | 0.8 | Threat Event Frequency (Avoidance, Deterrence) |
+  | `prevention.vuln` | 0.9 | Vulnerability (Resistance) |
   | `magnitude.secondary` | 0.5 | Secondary Loss |
   | `magnitude.primary` | 0.2 | Primary Loss |
 
@@ -555,8 +555,10 @@ Everything numeric in this section is therefore Idraa's.
 - **Where.** `fair_cam/models/composition_topology.py` (`GROUP_NODE_MAPPING`);
   `services/weight_robustness.py`; `control-weight-robustness.md`. If two
   groups ever target the same node their multipliers are applied as a
-  product (currently inert: only Prevention and Response carry targets, on
-  disjoint nodes).
+  product (currently inert: only the two prevention leaves
+  (`lec_prevention_threat_event`, `lec_prevention_resistance`) and Response
+  carry targets, on disjoint nodes). How prevention reaches its two nodes is
+  C4a.
 - **Dead code removed (#177, 2026-09).** `fair_cam/models/control.py` once
   carried a deprecated `get_fair_impact_factor` method with a second,
   contradictory, unlabelled weight table (0.8 / 0.7 / 0.6 / 0.5 / 0.4 / 0.9)
@@ -567,6 +569,100 @@ Everything numeric in this section is therefore Idraa's.
   coupling constant (C7) is named and pinned separately.
 - **Evaluate.** `fair_cam/tests/test_composition_topology.py` pins the
   values; the ensemble's σ-sensitivity fixture shows how verdicts move.
+
+### C4a. Prevention routed per function (Avoidance, Deterrence → TEF; Resistance → Vulnerability)
+
+- **Standard.** FAIR-CAM V1.0 defines each prevention function at a different step.
+  Avoidance (§3.1.1 pp. 9–10): "Reduce the frequency of contact between threat agents
+  and the assets they could adversely affect." Deterrence (§3.1.2 pp. 11–12): "Reduce the
+  probability of potentially harmful actions after a threat agent has come into contact
+  with an asset." Resistance (§3.1.3 pp. 12–13): "Reduce the likelihood that a threat
+  agent's action(s) will result in a loss event." Each function has a Boolean OR
+  relationship with the other two, the probability of a loss event "is reduced
+  accordingly", and the effect of several controls is "cumulative" (Avoidance pp. 9–10,
+  Deterrence p. 11, Resistance p. 12). The Standard names no FAIR nodes.
+- **Idraa.** Idraa's reading of the definitions against the FAIR tree, where Threat Event
+  Frequency = Contact Frequency × Probability of Action and Vulnerability = the
+  probability a threat event becomes a loss event: Avoidance acts on Contact Frequency
+  and Deterrence on Probability of Action, both factors of TEF; Resistance acts on
+  Vulnerability. Two leaf groups carry the node targets: `lec_prevention_threat_event`
+  (Avoidance, Deterrence; OR; TEF; weight 0.8) and `lec_prevention_resistance`
+  (Resistance; single-member OR; Vulnerability; weight 0.9). `lec_prevention` is a
+  target-less OR composite of the two, `E_prev = OR(E_threat_event, E_resistance)`, kept
+  so the composed prevention value is still reported; it is never applied to a node.
+  The multipliers are `m_TEF = 1 − 0.8·OR(avoidance, deterrence)` and
+  `m_Vuln = 1 − 0.9·resistance`. Until this change (through 2026-12) the one composed
+  value `E_prev = OR(a, d, r)` was sent to BOTH nodes, so every function was credited
+  twice.
+- **Class.** IMPLEMENTATION-DEFINED (the node reading) and CALIBRATION (the weights:
+  convention, not identifiable, as C4).
+- **Unit-weight identity and the weighted form.** Because LEF = CF × PoA × Vuln,
+  reducing the three factors by `a`, `d`, `r` gives
+  `LEF × (1−a)(1−d)(1−r) = LEF × (1 − OR(a, d, r))`: each function applied once, on its
+  own factor. The identity is exact only at unit weights. With the retained weights the
+  shipped multiplier is `m_LEF = (1 − 0.8·OR(a, d)) · (1 − 0.9·r)`, which is never below
+  the unit-weight form and exceeds it by `0.2·A + 0.1·r − 0.28·A·r` with `A = OR(a, d)`:
+  at most 0.20 of base LEF (at A = 1, r = 0), always in the cautious direction (residual
+  risk overstated, never understated). Example: Resistance alone at E = 0.81 moved from
+  a loss-event-frequency multiplier of 0.352 × 0.271 = 0.095392 to
+  1 × (1 − 0.9·0.81) = 0.271; Avoidance alone at E = 0.81 from 0.095392 to
+  (1 − 0.8·0.81) × 1 = 0.352.
+- **Rationale.** The weights are kept although each now acts on fewer functions: 0.8 is
+  the weight of contact-and-action reduction on TEF, 0.9 the weight of resistance on
+  Vulnerability. Re-deriving them would relocate an unidentifiable guess, which the
+  C4 policy refuses.
+- **Direction and attributed values.** For any control set `OR(a, d) ≤ E_prev` and
+  `r ≤ E_prev`, so both node multipliers are at least their old values: the total
+  reduction of a control set and the standalone reduction of a single control never
+  rise. Attributed shares can rise: removing the double credit also removes the
+  saturation that hid a second control's marginal effect. One Avoidance and one
+  Resistance control, both E = 0.9 (fractions of base ALE): the Shapley value of the
+  Resistance control moves 0.4887 → 0.5184 and its if-removed value 0.0305 → 0.2268.
+- **Ensemble (owner ruling R3, also D3).** Each prevention function now moves one node
+  through one weight, so the within-function tie (Meth-I5 of #419) no longer has a
+  prevention pair to hold together; it still holds the two magnitude weights. The two
+  prevention weights draw independently (`CORRELATION_GROUPS`: `prevention_frequency`,
+  `prevention_resistance`); parameter keys `prevention.tef` and `prevention.vuln` are
+  unchanged. The trade: ranking a frequency-side control against a resistance-side
+  control becomes more cautious; the portfolio headline of a run with both sides depends
+  on both weights and its p5–p95 band is narrower than under the tie by up to about 40 %
+  (toy check, σ = 0.6, not the production ensemble); each prevention control's attributed
+  value (Shapley, if-removed) depends on both weights; a single-sided control's band is
+  wider than under the tie. An aggregate run that cannot afford the minimum number of
+  draws uses three evaluations that move every weight together, so R3 does not reach it:
+  there a single-sided control's range is narrower than the sampled band when the other
+  side is strong (as little as about 0.12×, toy check) and can be somewhat wider (up to
+  about 1.25×, toy check) when the other side is weak. For a control set with no prevention function the ensemble output is
+  bit-identical to the output before the change (the new draw comes from a child stream).
+  Full text: `control-weight-robustness.md` §2.
+- **Old runs.** No stored run JSON is rewritten. The verification workbook recomposes
+  node multipliers from the frozen control snapshot with today's engine, so for a
+  completed run made before this change (its stored `composition_provenance` lacks the
+  `lec_prevention_threat_event` entry) that carries a prevention control it does not
+  recompose: the residual block shows the stored app residual and the reason, the
+  Controls sheet writes a note row per prevention assignment, and an aggregate workbook
+  lists the scenario summary-only and reports DEGRADED.
+- **Where.** `fair_cam/models/composition_topology.py` (`GROUP_NODE_MAPPING`,
+  `OR_COMPOSITE_RECIPES`; the audit comment "routed PER FUNCTION");
+  `fair_cam/risk_engine/group_composition.py` and `group_composition_batched.py`
+  (composite pass); `src/idraa/services/weight_robustness.py` (`CORRELATION_GROUPS`,
+  module docstring); `src/idraa/services/verification_workbook.py`
+  (`run_is_routing_current`, `snapshot_has_prevention`).
+- **Evaluate.** `fair_cam/tests/risk_engine/test_prevention_per_function_routing.py`
+  (a Deterrence-only set leaves the Vulnerability multiplier at exactly 1.0; Avoidance
+  and Deterrence OR on TEF; `test_routing_properties` pins the exact routing, that
+  `E_prev` equals `OR(a, d, r)` within `rel=1e-12, abs=1e-15`, that neither multiplier
+  falls below its old value, and that the weighted form exceeds the unit-weight
+  identity by at most 0.20; `test_scalar_and_batched_agree_on_prevention_sets`);
+  `fair_cam/tests/test_composition_topology.py::test_prevention_routed_per_function_with_current_weights`;
+  `tests/contracts/test_weight_robustness_covariation.py::test_prevention_tef_and_vuln_draw_independent_logit_z`;
+  `tests/services/test_verification_workbook_routing_guard.py`. Data legacy: every
+  COMPLETED run whose control snapshot carried a prevention sub-function was flagged
+  stale by migration `d5b8f3a1c7e2` (audit reason "prevention routed per function"); a
+  deliberate superset (a prevention row with zero effectiveness is flagged although its
+  numbers cannot move); staleness is advisory; a V1 snapshot (no assignment detail) whose
+  prevention control was deleted after the run is the known, unrecoverable under-count.
+  The pre-deploy sweep is `scripts/sweep_prevention_routing_prod_rows.py`.
 
 ### C5. Weak-AND operator = equal-weighted arithmetic mean
 
@@ -663,7 +759,7 @@ Everything numeric in this section is therefore Idraa's.
   same-seed bit-identity; two attribution players with Σφ = v(N) on the closed-form
   typical-basis game —
   `test_explicit_link_supersedes_inheritance_cost_once_two_attribution_rows`, v(N)
-  from `subset_reduction_closed_form`, two-player anchor φ_meta ≈ 499.88 at the
+  from `subset_reduction_closed_form`, two-player anchor φ_meta ≈ 449.82 at the
   factory defaults; cost once).
 
 ### C8. VMC Correction is implementation-anchored; Treatment Selection is label-only; VMC Identification pair uses OR
@@ -942,7 +1038,7 @@ help articles rather than labelled on every screen that shows them.
 |---|---|---|---|
 | **D1. Shapley attribution** | Cooperative-game split of total modelled risk reduction across controls (Shapley 1953; Castro et al. 2009 and Maleki et al. 2013 for the sampling estimator and its bound). | Permutation-sampling budget; the value function is the engine's closed-form composition, evaluated on representative values. | `services/shapley.py` (no FAIR math), `fair_cam/risk_engine/control_attribution.py` (the `v(S)` evaluator) |
 | **D2. If-removed (leave-one-out) value** | Drop in modelled reduction when one control is removed. Never totalled. | none | same |
-| **D3. Weight-robustness ensemble** | Logit-normal perturbation of C4 + C7 parameters; rank-stability verdicts. | σ = 0.6, K = 256, ±1-rank stability, 10% flip threshold, 0.90 stable fraction. All conventions; widening σ only makes verdicts more pessimistic. | `services/weight_robustness.py`, `control-weight-robustness.md` |
+| **D3. Weight-robustness ensemble** | Logit-normal perturbation of C4 + C7 parameters; rank-stability verdicts. The two prevention weights draw independently, the two magnitude weights share one draw (C4a). | σ = 0.6, K = 256, ±1-rank stability, 10% flip threshold, 0.90 stable fraction. All conventions; widening σ only makes verdicts more pessimistic. | `services/weight_robustness.py`, `control-weight-robustness.md` |
 | **D4. ALE as the mean** | Mean of the annual-loss distribution. The book's headline quantity, but not a named Open FAIR node. | none | `services/run_view_model.py` |
 | **D5. VaR, expected shortfall, loss-exceedance curve** | Standard tail statistics read off the sampled distribution. | Subject to the A3 tail approximation. | same |
 | **D6. Aggregate ROI** | `total_risk_reduction / total_control_cost` for a run, shown as a bare point figure. A financial ratio, not a FAIR node; the numerator is the engine's with-minus-without ALE difference, so it inherits the composition-weight uncertainty of C4/C7 (what D3 propagates) without showing a range. | none beyond its inputs | `services/run_executor.py` (`aggregate_roi`), `templates/runs/detail.html` |

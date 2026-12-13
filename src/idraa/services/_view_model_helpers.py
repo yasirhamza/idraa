@@ -876,7 +876,7 @@ def process_weight_robustness_for_display(
 #
 # Sub-function categories (derived from fair_cam composition topology, post-D1):
 #   Standalone scorers (return None — real small value, not structural zero):
-#     lec_prev_avoidance, lec_prev_deterrence, lec_prev_resistance (OR-trio)
+#     lec_prev_avoidance, lec_prev_deterrence, lec_prev_resistance (two OR leaves, C4a)
 #     lec_resp_loss_reduction (currency subtractor)
 #
 #   Meta — credits ONLY via the κ reliability coupling on a co-present LEC control

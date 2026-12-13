@@ -2,7 +2,7 @@
 (finalize_composition + reduction_from_composition) element-for-element for
 every draw k. This is the correctness contract that lets the weight-robustness
 ensemble batch the K-draw finalize/reduce instead of calling the scalar path
-16.8M times. Exercises every LEC branch (OR-trio, detection/response gate,
+16.8M times. Exercises every LEC branch (the two prevention leaves, detection/response gate,
 currency subtractor, weak-AND response) plus VMC/DSC meta uplift and the
 availability-self-detection recovery gate.
 """

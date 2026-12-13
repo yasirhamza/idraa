@@ -18,6 +18,8 @@ from fair_cam.models.sub_function import FairCamSubFunction
 def test_boolean_groups_enumerated():
     expected = {
         BooleanGroup.LEC_PREVENTION,
+        BooleanGroup.LEC_PREVENTION_THREAT_EVENT,
+        BooleanGroup.LEC_PREVENTION_RESISTANCE,
         BooleanGroup.LEC_DETECTION,
         BooleanGroup.LEC_RESPONSE,
         BooleanGroup.LEC_DETECTION_RESPONSE_PAIR,
@@ -49,9 +51,15 @@ def test_group_types():
 
 
 def test_lec_prevention_membership():
-    assert GROUP_MEMBERSHIP[BooleanGroup.LEC_PREVENTION] == {
+    """Register C4a: prevention is routed per function. Avoidance and Deterrence
+    sit in the threat-event leaf, Resistance in its own leaf, and LEC_PREVENTION
+    is a composite of the two with no sub-function members of its own."""
+    assert GROUP_MEMBERSHIP[BooleanGroup.LEC_PREVENTION] == set()
+    assert GROUP_MEMBERSHIP[BooleanGroup.LEC_PREVENTION_THREAT_EVENT] == {
         FairCamSubFunction.LEC_PREV_AVOIDANCE,
         FairCamSubFunction.LEC_PREV_DETERRENCE,
+    }
+    assert GROUP_MEMBERSHIP[BooleanGroup.LEC_PREVENTION_RESISTANCE] == {
         FairCamSubFunction.LEC_PREV_RESISTANCE,
     }
 
@@ -89,7 +97,12 @@ def test_dsc_prevention_membership():
 
 def test_lookup_helper_round_trip():
     assert (
-        sub_function_to_group(FairCamSubFunction.LEC_PREV_AVOIDANCE) == BooleanGroup.LEC_PREVENTION
+        sub_function_to_group(FairCamSubFunction.LEC_PREV_AVOIDANCE)
+        == BooleanGroup.LEC_PREVENTION_THREAT_EVENT
+    )
+    assert (
+        sub_function_to_group(FairCamSubFunction.LEC_PREV_RESISTANCE)
+        == BooleanGroup.LEC_PREVENTION_RESISTANCE
     )
     assert (
         sub_function_to_group(FairCamSubFunction.LEC_DET_VISIBILITY) == BooleanGroup.LEC_DETECTION

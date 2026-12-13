@@ -1024,12 +1024,13 @@ concurrent race (SQLite; accepted, see the service docstring at
 review check, so the later one overwrites or fails `BUSY`, and both writes
 are audited).
 
-**New action (#199 slice 1, #299, 2026-10): `run.flagged_stale`.** Two deploy-gated
-writers, neither request-reachable: migration `c4d2e8f1a6b9` (`changes.reason` names the
-engine change) and the downgrade of migration `a7c2e9f14b63` (#299; `changes.reason` is
-"issue-299 org-wide meta controls rollback") each write one `run.flagged_stale` row per
-COMPLETED run they mark stale (`user_id` NULL), bounded by the run count and idempotent
-(already-stale rows are skipped).
+**New action (#199 slice 1, #299, 2026-10, per-function prevention routing, 2026-12): `run.flagged_stale`.** Three
+deploy-gated writers, none request-reachable: migration `c4d2e8f1a6b9` (`changes.reason` names the
+engine change), the downgrade of migration `a7c2e9f14b63` (#299; `changes.reason` is
+"issue-299 org-wide meta controls rollback") and migration `d5b8f3a1c7e2` (prevention routed
+per function, register C4a; `changes.reason` is "prevention routed per function") each write one
+`run.flagged_stale` row per COMPLETED run they mark stale (`user_id` NULL), bounded by the run
+count and idempotent (already-stale rows are skipped).
 
 **New action (#299, 2026-10): `control.org_wide_sweep`.** Written by `_org_wide_sweep`
 (`services/controls.py:129`) when a control create, update or soft delete changes the

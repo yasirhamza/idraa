@@ -22,6 +22,8 @@ class GroupType(StrEnum):
 
 class BooleanGroup(StrEnum):
     LEC_PREVENTION = "lec_prevention"
+    LEC_PREVENTION_THREAT_EVENT = "lec_prevention_threat_event"
+    LEC_PREVENTION_RESISTANCE = "lec_prevention_resistance"
     LEC_DETECTION = "lec_detection"
     LEC_RESPONSE = "lec_response"
     LEC_DETECTION_RESPONSE_PAIR = "lec_detection_response_pair"
@@ -34,7 +36,14 @@ class BooleanGroup(StrEnum):
 
 
 GROUP_TYPE: dict[BooleanGroup, GroupType] = {
+    # COMPOSITE (register C4a): OR of the two prevention leaves below; no
+    # sub-function members and no node target of its own (OR_COMPOSITE_RECIPES).
     BooleanGroup.LEC_PREVENTION: GroupType.OR,
+    # PRESCRIBED: §3.1.1 pp.9-10 / §3.1.2 p.11 (Boolean OR; "cumulative").
+    BooleanGroup.LEC_PREVENTION_THREAT_EVENT: GroupType.OR,
+    # Single member (Resistance); OR over several Resistance controls is the
+    # §3.1.3 p.12 "cumulative" relationship, applied within the sub-function.
+    BooleanGroup.LEC_PREVENTION_RESISTANCE: GroupType.OR,
     BooleanGroup.LEC_DETECTION: GroupType.AND,
     BooleanGroup.LEC_RESPONSE: GroupType.WEAK_AND,
     BooleanGroup.LEC_DETECTION_RESPONSE_PAIR: GroupType.AND,
@@ -71,9 +80,14 @@ GROUP_TYPE: dict[BooleanGroup, GroupType] = {
 
 
 GROUP_MEMBERSHIP: dict[BooleanGroup, set[FairCamSubFunction]] = {
-    BooleanGroup.LEC_PREVENTION: {
+    # Composite of the two prevention leaves (OR_COMPOSITE_RECIPES); like the
+    # AND-pair groups it has no sub-function members of its own.
+    BooleanGroup.LEC_PREVENTION: set(),
+    BooleanGroup.LEC_PREVENTION_THREAT_EVENT: {
         FairCamSubFunction.LEC_PREV_AVOIDANCE,
         FairCamSubFunction.LEC_PREV_DETERRENCE,
+    },
+    BooleanGroup.LEC_PREVENTION_RESISTANCE: {
         FairCamSubFunction.LEC_PREV_RESISTANCE,
     },
     BooleanGroup.LEC_DETECTION: {
@@ -130,8 +144,10 @@ def sub_function_to_group(sf: FairCamSubFunction) -> BooleanGroup:
     """Return the leaf Boolean group containing this sub-function.
 
     Note: AND-pair groups (LEC_DETECTION_RESPONSE_PAIR,
-    VMC_IDENTIFICATION_CORRECTION_PAIR) compose group outputs, not raw
-    sub-functions. This helper returns only leaf groups.
+    VMC_IDENTIFICATION_CORRECTION_PAIR) and the OR-composite LEC_PREVENTION
+    compose group outputs, not raw sub-functions. This helper returns only
+    leaf groups: a prevention sub-function maps to LEC_PREVENTION_THREAT_EVENT
+    (Avoidance, Deterrence) or LEC_PREVENTION_RESISTANCE (Resistance).
     """
     return _REVERSE[sf]
 
@@ -180,6 +196,25 @@ PAIR_RECIPES: dict[BooleanGroup, tuple[BooleanGroup, BooleanGroup]] = {
 PAIR_GROUPS: frozenset[BooleanGroup] = frozenset(PAIR_RECIPES.keys())
 
 
+# OR-composite topology (register C4a, prevention routed per function).
+#
+# Kept SEPARATE from PAIR_RECIPES, which is AND-only by contract (2-tuple,
+# ``None`` when either child is ``None``, the D8 gate). An OR-composite has no
+# sub-function members and NO node target of its own: it exists so reports and
+# the verification workbook can still show one composed prevention value
+# ``E_prev = OR(E_threat_event, E_resistance)``, which is algebraically the
+# three-way OR of Avoidance, Deterrence and Resistance. Its children are leaf
+# OR groups, whose value is 0.0 (never ``None``) when no member is present.
+OR_COMPOSITE_RECIPES: dict[BooleanGroup, tuple[BooleanGroup, ...]] = {
+    BooleanGroup.LEC_PREVENTION: (
+        BooleanGroup.LEC_PREVENTION_THREAT_EVENT,
+        BooleanGroup.LEC_PREVENTION_RESISTANCE,
+    ),
+}
+
+OR_COMPOSITE_GROUPS: frozenset[BooleanGroup] = frozenset(OR_COMPOSITE_RECIPES.keys())
+
+
 # --------------------------------------------------------------------------- #
 # Group -> FAIR-node mapping (#130 Task 4)
 # --------------------------------------------------------------------------- #
@@ -210,10 +245,31 @@ PAIR_GROUPS: frozenset[BooleanGroup] = frozenset(PAIR_RECIPES.keys())
 # Response group was mis-routed. Auditing each LEC group's node target against
 # the Standard:
 #
-#   * LEC_PREVENTION — §3.1 (p.9). Prevention reduces *likelihood* of a loss
-#     event (Avoidance/Deterrence/Resistance act before the event). Targeting
-#     threat_event_frequency + vulnerability is CONSISTENT with the Standard.
-#     RETAINED (re-routing out of scope; no drift found).
+#   * LEC_PREVENTION — §3.1 (pp.9–13), routed PER FUNCTION (register C4a).
+#     Through 2026-12 the one composed prevention value E_prev = OR(a, d, r)
+#     was sent to BOTH threat_event_frequency and vulnerability, so every
+#     function was credited on both nodes. The Standard defines each function
+#     at a different step: Avoidance "Reduce the frequency of contact between
+#     threat agents and the assets they could adversely affect" (pp.9–10);
+#     Deterrence "Reduce the probability of potentially harmful actions after a
+#     threat agent has come into contact with an asset" (pp.11–12); Resistance
+#     "Reduce the likelihood that a threat agent's action(s) will result in a
+#     loss event" (pp.12–13). The Standard names no FAIR nodes.
+#     IMPLEMENTATION-DEFINED (the node reading): against the FAIR tree, where
+#     Threat Event Frequency = Contact Frequency × Probability of Action and
+#     Vulnerability = the probability a threat event becomes a loss event,
+#     Avoidance and Deterrence are read as factors of Threat Event Frequency
+#     (leaf LEC_PREVENTION_THREAT_EVENT) and Resistance as Vulnerability (leaf
+#     LEC_PREVENTION_RESISTANCE). Since LEF = CF × PoA × Vuln, reducing the
+#     three factors by a, d, r gives LEF × (1−a)(1−d)(1−r) = LEF × (1 − OR(a, d,
+#     r)): each function applied once, on its own factor.
+#     CALIBRATION (the weights, 0.8 / 0.9, unchanged): that identity is exact
+#     only at unit weights. The shipped multiplier is
+#     m_LEF = (1 − 0.8·OR(a, d)) · (1 − 0.9·r), never below the unit-weight
+#     form and above it by 0.2·A + 0.1·r − 0.28·A·r with A = OR(a, d): at most
+#     0.20 of base LEF (at A = 1, r = 0), always in the cautious direction.
+#     LEC_PREVENTION itself is kept as a target-less OR composite of the two
+#     leaves (OR_COMPOSITE_RECIPES) so E_prev is still reported.
 #   * LEC_DETECTION — §3.2 (pp.15–17). Detection on its own does not reduce loss;
 #     it enables Response (the §3.3 p.18 Detection->Response AND dependency). In
 #     v3 the Detection group has no standalone node multiplier — its effect is
@@ -334,9 +390,26 @@ KAPPA_META_RELIABILITY: float = 0.5
 
 GROUP_NODE_MAPPING: dict[BooleanGroup, NodeMapping] = {
     BooleanGroup.LEC_PREVENTION: NodeMapping(
-        ("threat_event_frequency", "vulnerability"),
-        {"threat_event_frequency": 0.8, "vulnerability": 0.9},
-        "FAIR-CAM §3.1 p.9 (Prevention reduces loss-event likelihood)",
+        # Composite (OR_COMPOSITE_RECIPES): reported, never applied to a node.
+        # The node effect is carried by the two leaves below (register C4a).
+        (),
+        {},
+        "FAIR-CAM §3.1 p.9 (composite of the two prevention leaves; not applied to a node)",
+        "implementation-calibration",
+    ),
+    BooleanGroup.LEC_PREVENTION_THREAT_EVENT: NodeMapping(
+        ("threat_event_frequency",),
+        {"threat_event_frequency": 0.8},
+        "FAIR-CAM §3.1.1 pp.9-10 (Avoidance: contact frequency) + §3.1.2 pp.11-12 "
+        "(Deterrence: probability of action); Idraa reads both as factors of "
+        "Threat Event Frequency",
+        "implementation-calibration",
+    ),
+    BooleanGroup.LEC_PREVENTION_RESISTANCE: NodeMapping(
+        ("vulnerability",),
+        {"vulnerability": 0.9},
+        "FAIR-CAM §3.1.3 pp.12-13 (Resistance: likelihood an action results in a "
+        "loss event); Idraa reads this as Vulnerability",
         "implementation-calibration",
     ),
     BooleanGroup.LEC_DETECTION: NodeMapping(

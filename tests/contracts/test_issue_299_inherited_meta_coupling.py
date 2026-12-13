@@ -275,12 +275,17 @@ async def test_explicit_link_supersedes_inheritance_cost_once_two_attribution_ro
         assert sum(a["shapley_value"] for a in adjs) == pytest.approx(v_n, rel=1e-9)
     # Two-player anchor on B, hand math (plan-gate r2 methodology §3) vs engine:
     #   typical base ALE = 0.5 * 0.4 * 250_000 = 50_000 (factory PERT modes, no secondary loss)
-    #   v({edr}) = 32_303.264 ; v(N) = 33_303.0297 (EDR lec_prev_resistance 0.7/0.8/0.85 and
-    #   pm vmc_prev_reduce_variance_prob 0.7/0.8/0.85 are the seed_control_factory defaults)
-    #   phi_meta = 0.5 * (v(N) - v({edr})) = 499.88  -> absent != 0
+    #   EDR lec_prev_resistance 0.7/0.8/0.85 and pm vmc_prev_reduce_variance_prob
+    #   0.7/0.8/0.85 are the seed_control_factory defaults; Resistance reaches
+    #   vulnerability only (register C4a), weight 0.9:
+    #   v({edr}): E = 0.476 -> mvuln = 0.5716 -> v = 21_420.00
+    #   v(N): r_eff = 0.85 + 0.15*0.5*0.476 = 0.8857 -> E = 0.495992
+    #         -> mvuln = 0.5536072 -> v = 22_319.64
+    #   phi_meta = 0.5 * (v(N) - v({edr})) = 449.82  -> absent != 0
+    #   (499.88 while Resistance was also credited on threat event frequency)
     phi_meta = _adj(_ps(run, s_b.id), variant_id(str(pm.id)))["shapley_value"]
     assert phi_meta == pytest.approx(0.5 * (v_b - v_b_edr_only), rel=1e-9)
-    assert phi_meta == pytest.approx(499.88, abs=0.01)
+    assert phi_meta == pytest.approx(449.82, abs=0.01)
     assert phi_meta > 0.0
     # METH-T7-I1: the verification workbook recomposes from the SAME per-scenario
     # subset the executor composed. A scenario-key miss between the freeze

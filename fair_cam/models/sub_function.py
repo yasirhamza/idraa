@@ -17,7 +17,8 @@ from enum import StrEnum
 
 
 class FairCamSubFunction(StrEnum):
-    # LEC Prevention OR-trio (Standard §3.1)
+    # LEC Prevention (Standard §3.1): Avoidance + Deterrence act on Threat Event
+    # Frequency, Resistance on Vulnerability (two leaf groups, register C4a)
     LEC_PREV_AVOIDANCE = "lec_prev_avoidance"
     LEC_PREV_DETERRENCE = "lec_prev_deterrence"
     LEC_PREV_RESISTANCE = "lec_prev_resistance"

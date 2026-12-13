@@ -10,9 +10,36 @@ absolute-w -- near-ceiling weights swing less, Meth-B7).
 
 Within-FUNCTION correlation (Meth-I5): weights of the SAME FAIR-CAM function
 share ONE logit-space uncertainty draw (perfect within-function correlation), so
-independent sampling cannot artificially narrow a prevention-/magnitude-dominated
-control's band via partial cancellation (verified ~31% narrowing if sampled
-independently). Different functions stay independent.
+independent sampling cannot artificially narrow a magnitude-dominated control's
+band via partial cancellation. Different functions stay independent.
+
+Prevention (owner ruling R3, 2026-12-12; register C4a and D3): each prevention
+*function* now moves one node through one weight (Avoidance and Deterrence ->
+``prevention.tef``; Resistance -> ``prevention.vuln``), so the within-function
+tie no longer has a prevention pair to hold together and the two weights draw
+INDEPENDENTLY. The tie still holds the two magnitude weights. Different
+functions are independent everywhere else in the ensemble. The trade:
+- Ranking a frequency-side control against a resistance-side control becomes
+  more cautious: the shared draw suppressed their rank flips.
+- The portfolio headline of a run with both sides depends on both weights. Its
+  p5-p95 band is narrower than under the tie, by up to about 40 % (toy check,
+  sigma = 0.6, not the production ensemble: 35 % at effectiveness 0.9 on both
+  sides, near zero when one side is much weaker than the other). The same holds
+  for a control that carries both sides (10 of the 63 seed library entries on
+  2026-12-12) when it stands alone.
+- In a scenario with both sides, each prevention control's attributed value
+  (Shapley, if-removed) depends on both weights, because it is measured against
+  what the other controls leave. A single-sided control's band is wider than
+  under the tie, where the two weights partly cancelled; the band of a control
+  with both sides can be narrower or wider.
+All of this describes the sampled ensemble. An aggregate run that cannot afford
+the minimum number of draws (32 by default; 11 scenarios of 13 controls already
+cannot) uses three evaluations that move every weight together
+(``band_endpoint_draws``), so R3 does not reach it. A single-sided control's
+range is then narrower than the sampled band would be when the other side is
+strong (as little as about 0.12x in a toy check), and can be somewhat wider (up
+to about 1.25x in the same toy check) when the other side is weak. Whether to change that path is a separate question, outside
+the per-function routing change.
 """
 
 from __future__ import annotations
@@ -127,8 +154,13 @@ def _param_key(group: BooleanGroup, node: str) -> str:
     """
     if node in ("secondary_loss", "primary_loss"):
         return f"magnitude.{'secondary' if node == 'secondary_loss' else 'primary'}"
-    if group == BooleanGroup.LEC_PREVENTION:
-        return f"prevention.{'tef' if node == 'threat_event_frequency' else 'vuln'}"
+    # Register C4a: prevention is routed per function. Each leaf carries exactly
+    # one node target, so each key has exactly one slot. The keys are unchanged
+    # from the pre-split topology (stored band blobs keep reading them).
+    if group == BooleanGroup.LEC_PREVENTION_THREAT_EVENT and node == "threat_event_frequency":
+        return "prevention.tef"
+    if group == BooleanGroup.LEC_PREVENTION_RESISTANCE and node == "vulnerability":
+        return "prevention.vuln"
     # Defensive: any future engine slot added to GROUP_NODE_MAPPING gets its own key
     return f"{group.name}.{node}"
 
@@ -222,7 +254,13 @@ def _apply_param_values(values: dict[str, float]) -> dict[BooleanGroup, NodeMapp
 #
 # Maps FAIR-CAM function name -> list of canonical param keys that share ONE
 # logit-space draw. "Function" here = the Standard's §3/§4/§5 mechanism:
-#   prevention: LEC_PREVENTION's tef+vuln weights (§3.1)
+#   prevention_frequency:  the Avoidance/Deterrence leaf's TEF weight (§3.1.1-2)
+#   prevention_resistance: the Resistance leaf's vulnerability weight (§3.1.3)
+#               Two single-member groups since the per-function routing
+#               (register C4a, owner ruling R3): each prevention function moves
+#               one node through one weight, so there is no prevention pair left
+#               for the within-function tie; the two weights draw independently
+#               (trade disclosed in the module docstring).
 #   magnitude:  shared magnitude weights across Response + DSC (§3.3 / §5)
 #   meta:       kappa, the meta -> reliability coupling constant (§4/§2.2/§2.3;
 #               Slice 2 #439). Replaces the pre-Slice-2 "vmc": ["vmc.vuln"]
@@ -238,7 +276,8 @@ def _apply_param_values(values: dict[str, float]) -> dict[BooleanGroup, NodeMapp
 # go unassigned (silent independent sampling).
 # ---------------------------------------------------------------------------
 CORRELATION_GROUPS: dict[str, list[str]] = {
-    "prevention": ["prevention.tef", "prevention.vuln"],
+    "prevention_frequency": ["prevention.tef"],
+    "prevention_resistance": ["prevention.vuln"],
     "magnitude": ["magnitude.secondary", "magnitude.primary"],
     "meta": [KAPPA_PARAM_KEY],
 }
@@ -257,6 +296,16 @@ if _all_group_keys != _all_slot_keys:  # pragma: no cover -- would only fire on 
     )
 
 
+# Correlation groups whose variate is drawn from a CHILD stream of the caller's
+# generator (``rng.spawn(1)``) instead of the generator itself. Spawning does
+# not advance the parent's bit stream, so the variates the parent yields to the
+# other groups (prevention_frequency, magnitude, meta, in that order) are the
+# SAME numbers the pre-R3 three-group loop consumed for the same seed: a control
+# set with no prevention function gets bit-identical ensemble output. A fourth
+# draw from the parent would shift every later draw.
+_SPAWNED_STREAM_GROUPS: frozenset[str] = frozenset({"prevention_resistance"})
+
+
 def sample_ensemble_draw(
     rng: np.random.Generator,
     sigma: float | None = None,
@@ -273,9 +322,10 @@ def sample_ensemble_draw(
     clamp; equal dispersion in logit (relative) space (NOT absolute-w -- near-
     ceiling weights swing less, Meth-B7).
 
-    Params of one FAIR-CAM function share a single Z (Meth-I5 within-function
-    correlation); kappa is its own single-member "meta" function so it draws an
-    independent Z. sigma=0 => identity (Test-N1): the FP logit round-trip is
+    Params of one correlation group share a single Z (Meth-I5 within-function
+    correlation; today that is the two magnitude weights). The two prevention
+    weights are separate groups with independent Z (R3, see module docstring);
+    kappa is its own single-member "meta" group so it draws an independent Z. sigma=0 => identity (Test-N1): the FP logit round-trip is
     ~1e-16, so kappa returns to KAPPA_META_RELIABILITY within float tolerance.
 
     sigma-reuse convention (Final-Meth-3, #439): kappa is perturbed with the
@@ -286,7 +336,13 @@ def sample_ensemble_draw(
     Sec-I1: guards 0 < w < 1 before logit() and math.isfinite on each draw.
 
     Args:
-        rng: NumPy random generator (caller-owned; mutated in-place).
+        rng: NumPy random generator (caller-owned; mutated in-place). The
+            prevention-resistance variate comes from ``rng.spawn(1)``, which
+            advances the generator's child counter but not its bit stream, so
+            the parent still consumes exactly three normals per draw. Two
+            calls reproduce each other only from generators in the same state
+            INCLUDING that counter: build the generator fresh from the seed
+            (``np.random.default_rng(seed)``) for each reproducible ensemble.
         sigma: logit-space perturbation width. Defaults to
             settings.weight_band_logit_sigma (0.6). Pass 0.0 for identity.
 
@@ -299,8 +355,10 @@ def sample_ensemble_draw(
     canon = canonical_param_values()
     drawn: dict[str, float] = {}
 
-    for _function, keys in CORRELATION_GROUPS.items():
-        z = float(rng.standard_normal())  # ONE shared draw per FAIR-CAM function (Meth-I5)
+    for function, keys in CORRELATION_GROUPS.items():
+        # ONE draw per correlation group (Meth-I5 within-group correlation).
+        source = rng.spawn(1)[0] if function in _SPAWNED_STREAM_GROUPS else rng
+        z = float(source.standard_normal())
         for key in keys:
             w0 = canon[key]
             if not (0.0 < w0 < 1.0):  # logit domain guard; fail loud (Sec-I1)

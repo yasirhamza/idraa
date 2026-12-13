@@ -6,10 +6,12 @@ Covers (issue #419):
     mapping; LEC_RESPONSE weights move loss nodes; D/R-pair weights are inert.
   - Spec-N1 / SpecCompl-KeyShape1: persisted weight_robustness keys ==
     WEIGHT_ROBUSTNESS_KEYS (present-but-None counts as present).
-  - Meth-I5 co-variation: shared-constant slots move together; within-function
-    correlation verified via identical logit shift (Slice 2 #439 D1 retired the
-    prior N>=3 magnitude / N=2 vmc.vuln multi-slot examples -- see
+  - Meth-I5 co-variation: shared-constant slots move together (Slice 2 #439 D1
+    retired the prior N>=3 magnitude / N=2 vmc.vuln multi-slot examples -- see
     test_shared_constant_moves_all_slots_together for the updated slot table).
+    The within-function tie now holds the two magnitude weights only: prevention
+    is routed per function (register C4a), so its two weights draw independently
+    (owner ruling R3; test_prevention_tef_and_vuln_draw_independent_logit_z).
 """
 
 from __future__ import annotations
@@ -48,7 +50,8 @@ def _make_all_groups_comp() -> GroupComposition:
     """Return a GroupComposition with ALL relevant groups having non-zero effectiveness.
 
     Controls:
-      - LEC_PREVENTION (lec_prev_resistance) — activates LEC_PREVENTION
+      - Prevention (lec_prev_avoidance + lec_prev_resistance) — activates BOTH
+        prevention leaves (threat-event -> TEF, resistance -> vulnerability; C4a)
       - Full detection+response trio — activates LEC_DETECTION, LEC_RESPONSE,
         LEC_DETECTION_RESPONSE_PAIR (all three detection sub-functions required for
         the AND-composition to be non-zero; both response sub-functions for coverage)
@@ -63,7 +66,10 @@ def _make_all_groups_comp() -> GroupComposition:
     """
     c_prev = make_control(
         control_id="prev",
-        assignments=[("lec_prev_resistance", "probability", 0.5)],
+        assignments=[
+            ("lec_prev_avoidance", "probability", 0.5),
+            ("lec_prev_resistance", "probability", 0.5),
+        ],
     )
     c_det_resp = make_control(
         control_id="det_resp",
@@ -346,9 +352,12 @@ def test_shared_constant_moves_all_slots_together() -> None:
                             (group,node) slot; sampling it is Task 4's job.
 
     The N>=1 "moves together" property is now vacuous for magnitude (a single
-    slot trivially "agrees with itself"); the shared-logit-Z MECHANISM is still
-    covered for a real multi-slot case by `prevention.tef`/`prevention.vuln`
-    (see test_within_function_prevention_tef_and_vuln_share_logit_z below).
+    slot trivially "agrees with itself"); the shared-logit-Z MECHANISM is covered
+    for the one remaining two-key group, `magnitude.secondary`/`magnitude.primary`,
+    by tests/services/test_weight_robustness_resolver.py::
+    test_within_function_weights_covary. `prevention.tef`/`prevention.vuln` no
+    longer share a Z (register C4a, owner ruling R3; see
+    test_prevention_tef_and_vuln_draw_independent_logit_z below).
     """
     rng = np.random.default_rng(11)
     m = sample_ensemble_draw(rng)[0]
@@ -377,26 +386,31 @@ def test_shared_constant_moves_all_slots_together() -> None:
         _ = CANONICAL_PARAM_SLOTS[KAPPA_PARAM_KEY]
 
 
-def test_within_function_prevention_tef_and_vuln_share_logit_z() -> None:
-    """Meth-I5: prevention.tef and prevention.vuln are in the same CORRELATION_GROUP
-    ('prevention') and share ONE logit-space Z, so their logit shifts are identical.
+def test_prevention_tef_and_vuln_draw_independent_logit_z() -> None:
+    """Owner ruling R3 (register C4a/D3): prevention is routed per function, so each
+    prevention function moves one node through one weight and the two weights are
+    separate correlation groups with independent logit-space Z. (They shared one Z
+    while a single composed prevention value fed both nodes.)
 
-    This is a regression guard: independent sampling would give distinct shifts (~31%
-    band-narrowing for prevention-dominated controls via partial cancellation).
+    Structural pin plus a per-draw pin: the vulnerability weight's shift comes from
+    a child stream of the caller's generator, so it differs from the TEF shift.
     """
     from idraa.services.weight_robustness import canonical_param_values
+
+    assert CORRELATION_GROUPS["prevention_frequency"] == ["prevention.tef"]
+    assert CORRELATION_GROUPS["prevention_resistance"] == ["prevention.vuln"]
+    assert "prevention" not in CORRELATION_GROUPS
 
     canon = canonical_param_values()
     rng = np.random.default_rng(5)
     m = sample_ensemble_draw(rng, sigma=0.6)[0]
 
-    w_tef = m[BooleanGroup.LEC_PREVENTION].weights["threat_event_frequency"]
-    w_vuln = m[BooleanGroup.LEC_PREVENTION].weights["vulnerability"]
+    w_tef = m[BooleanGroup.LEC_PREVENTION_THREAT_EVENT].weights["threat_event_frequency"]
+    w_vuln = m[BooleanGroup.LEC_PREVENTION_RESISTANCE].weights["vulnerability"]
 
     shift_tef = _logit(w_tef) - _logit(canon["prevention.tef"])
     shift_vuln = _logit(w_vuln) - _logit(canon["prevention.vuln"])
 
-    assert shift_tef == pytest.approx(shift_vuln), (
-        "prevention.tef and prevention.vuln must share one logit-Z (Meth-I5); "
-        f"got shifts {shift_tef:.6f} vs {shift_vuln:.6f}"
+    assert abs(shift_tef - shift_vuln) > 1e-6, (
+        "prevention.tef and prevention.vuln must draw independent logit-Z (R3)"
     )

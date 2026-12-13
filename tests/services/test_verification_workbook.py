@@ -25,7 +25,7 @@ from idraa.services.verification_workbook import (  # noqa: E402
 # Three REAL FairCamSubFunction slugs in DISTINCT composition groups (so Task 6's
 # composition is non-trivial); all PROBABILITY unit_type per fair_cam
 # SUB_FUNCTION_UNITS:
-#   lec_prev_avoidance     -> LEC_PREVENTION (OR group)
+#   lec_prev_avoidance     -> LEC_PREVENTION_THREAT_EVENT (OR leaf; register C4a)
 #   lec_det_visibility     -> LEC_DETECTION  (AND group)
 #   dsc_prev_communication -> DSC_PREVENTION (AND group)
 
@@ -128,7 +128,7 @@ def test_residual_reconstructible_degrades_on_out_of_range_meta_capability():
             [_v3_assignment("vmc_prev_reduce_variance_prob", "percent_reduction", cap=85.0)],
         )
     ]
-    reconstructible, mults = _residual_reconstructible(snap)
+    reconstructible, mults, _reason = _residual_reconstructible(snap, routing_current=True)
     assert reconstructible is False
     assert mults is None
 
@@ -209,26 +209,34 @@ from fair_cam.risk_engine.control_aware import (  # noqa: E402
     _NODE_KEYS,
     _group_comp_to_node_multipliers,
 )
-from fair_cam.risk_engine.group_composition import compose_groups  # noqa: E402
+from fair_cam.risk_engine.group_composition import (  # noqa: E402
+    build_composition_provenance,
+    compose_groups,
+)
 
 from idraa.services.verification_workbook import composed_node_multipliers  # noqa: E402
 
 _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secondary_loss"}
 
 # Controls whose sub_functions span DISTINCT composition groups so the
-# composition is non-trivial AND every one of the five engine keys lands
-# non-tautologically (T6 methodology NICE — magnitude + currency branches were
-# previously left at identity, making 3 of the 5 assertions 1.0==1.0 / 0.0==0.0):
-#   c1: lec_prev_avoidance (LEC_PREVENTION, OR) -> threat_event_frequency + vulnerability
-#       + lec_det_visibility (LEC_DETECTION, AND) — exercises the tef/vuln branch.
+# composition is non-trivial. Of the five engine keys, three land off identity
+# (threat_event_frequency, vulnerability, currency_subtractor_total); primary_loss
+# and secondary_loss stay at exactly 1.0 (see c3 below):
+#   c1: prevention is routed per function (register C4a), so c1 carries BOTH sides:
+#       lec_prev_avoidance (LEC_PREVENTION_THREAT_EVENT, OR) -> threat_event_frequency
+#       and lec_prev_resistance (LEC_PREVENTION_RESISTANCE, OR) -> vulnerability; an
+#       Avoidance-only c1 would leave the vulnerability check at 1.0 == 1.0.
+#       + lec_det_visibility (LEC_DETECTION, AND).
 #   c2: dsc_prev_communication (DSC_PREVENTION, AND) — single member of a 9-member
-#       AND group, so that group's effectiveness is 0 (an absent AND member is 0.0)
-#       and it does NOT move magnitude on its own.
-#   c3 (NEW): the DSC Identification∧Correction AND-pair is the magnitude driver.
-#       DSC_IDENTIFICATION_CORRECTION_PAIR has BOTH its members (dsc_id_misaligned +
-#       dsc_corr_misaligned, both PROBABILITY) present, so the AND group composes to
-#       a non-zero effectiveness and GROUP_NODE_MAPPING routes it to the magnitude
-#       targets (secondary_loss w=0.5, primary_loss w=0.2) -> both land off 1.0.
+#       AND group, so that group's effectiveness is 0 (an absent AND member is 0.0).
+#       DSC_PREVENTION has no node target, so it moves no node key on its own.
+#   c3: the DSC Identification∧Correction AND-pair (dsc_id_misaligned +
+#       dsc_corr_misaligned, both PROBABILITY) has NO node targets either:
+#       GROUP_NODE_MAPPING for DSC_IDENTIFICATION_CORRECTION_PAIR is empty (the direct
+#       magnitude targets were retired in Slice 2, #439; DSC acts only through the
+#       reliability coupling). So primary_loss and secondary_loss are 1.0 == 1.0 in this
+#       fixture, verified by running the engine chain (compose_groups ->
+#       _group_comp_to_node_multipliers): they are identity with or without c3.
 #       dsc_corr_misaligned is DERIVED (#268, FAIR-CAM §5.3 p.50): a 5th tuple element
 #       names the same-control source sub-function it is linked to; its stored scalars
 #       are inert sentinels, and the engine side builds it with fair_cam's
@@ -237,12 +245,19 @@ _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secon
 #       a realistic per-event dollar capability_value, so currency_subtractor_total
 #       accumulates cap*coverage*reliability != 0.0 (group_composition.py:101).
 _TWO_CONTROL_INPUTS = [
-    ("c1", [("lec_prev_avoidance", 0.8, 1.0, 1.0), ("lec_det_visibility", 0.7, 0.9, 0.95)]),
+    (
+        "c1",
+        [
+            ("lec_prev_avoidance", 0.8, 1.0, 1.0),
+            ("lec_prev_resistance", 0.6, 0.9, 1.0),
+            ("lec_det_visibility", 0.7, 0.9, 0.95),
+        ],
+    ),
     ("c2", [("dsc_prev_communication", 0.6, 1.0, 0.8)]),
     (
         "c3",
         [
-            # Complete DSC ID+Correction AND-pair -> primary_loss + secondary_loss.
+            # Complete DSC ID+Correction AND-pair (no node targets; see the block above).
             ("dsc_id_misaligned", 0.7, 1.0, 0.9),
             ("vmc_corr_implementation", 30.0, 1.0, 0.95),
             ("dsc_corr_misaligned", None, 0.0, 0.0, "vmc_corr_implementation"),
@@ -347,7 +362,7 @@ def test_composed_node_multipliers_match_engine(two_control_v3_snapshot, engine_
 # picks up the meta coupling with ZERO code change.
 
 # c_meta: vmc_id_control_monitoring (OR leaf, E_meta > 0 standalone) — the coupler.
-# c_lec:  lec_prev_avoidance (LEC_PREVENTION, OR) -> tef + vuln — the uplifted channel.
+# c_lec:  lec_prev_avoidance (LEC_PREVENTION_THREAT_EVENT, OR) -> tef — the uplifted channel.
 _META_PLUS_LEC_INPUTS = [
     ("c_lec", [("lec_prev_avoidance", 0.8, 1.0, 0.9)]),
     ("c_meta", [("vmc_id_control_monitoring", 0.7, 1.0, 0.9)]),
@@ -596,6 +611,7 @@ def _risk_dict(ale):
 
 def _sim_results():
     return {
+        "composition_provenance": build_composition_provenance(),
         "base_risk": _risk_dict(1_000_000.0),
         "residual_risk": _risk_dict(400_000.0),
         "cost_summary": {
@@ -1507,6 +1523,7 @@ def _make_aggregate_let_run(*, mc_iterations=10, include_nonrecon=True, with_tai
         for i in range(n_scen)
     ]
     sim_results = {
+        "composition_provenance": build_composition_provenance(),
         "per_scenario": per_scenario,
         "cost_summary": {
             "total_annual_cost": 100_000.0,
@@ -1967,6 +1984,7 @@ def test_aggregate_let_collect_availability_threads_per_scenario_effect():
         aggregate_control_ids_per_scenario=None,  # full universe for all scenarios
         scenario_inputs_snapshot={"scenarios": [avail_input, conf_input]},
         simulation_results={
+            "composition_provenance": build_composition_provenance(),
             "per_scenario": per_scenario,
             "n_scenarios": 2,
             "n_simulations": 10,
@@ -2380,9 +2398,9 @@ def test_composition_let_formula_matches_engine_multiplier():
     """Side-by-side: hand-computed 1−E·w vs formula-string evaluation agree.
 
     Fixture: lec_prev_avoidance, cap=0.8, cov=1.0, rel=1.0.
-    Group: LEC_PREVENTION (OR). Canonical TEF weight w=0.8.
+    Group: LEC_PREVENTION_THREAT_EVENT (OR leaf). Canonical TEF weight w=0.8.
     Expected (hand): opeff = 0.8*1.0*1.0 = 0.8 → mult_TEF = 1 − 0.8·0.8 = 0.36
-    Expected (hand): mult_Vuln = 1 − 0.8·0.9 = 0.28
+    Avoidance does not reach Vulnerability (register C4a): no w=0.9 formula.
     """
     run = _let_run(controls_snapshot=[_v3_snap_dict()])
     run.weight_robustness = None
@@ -2416,24 +2434,21 @@ def test_composition_let_formula_matches_engine_multiplier():
     cap, cov, rel = 0.8, 1.0, 1.0
     opeff = cap * cov * rel  # = 0.8
     expected_tef_mult = 1 - opeff * 0.8  # = 0.36 (canonical TEF weight)
-    expected_vuln_mult = 1 - opeff * 0.9  # = 0.28 (canonical Vuln weight)
 
     # Actual: manually evaluate the formula expression with fixture values.
     actual_tef_mult = 1 - cap * cov * rel * 0.8  # reproduces the formula at cell values
-    actual_vuln_mult = 1 - cap * cov * rel * 0.9
 
     # Side-by-side table (printed for report):
     # | Metric              | Expected (hand) | Actual (formula eval) |
     # |---------------------|-----------------|----------------------|
     # | opeff               | 0.8             | 0.8                   |
     # | TEF mult (w=0.8)    | 0.36            | 0.36                  |
-    # | Vuln mult (w=0.9)   | 0.28            | 0.28                  |
     assert actual_tef_mult == pytest.approx(expected_tef_mult, abs=1e-9), (
         f"TEF mult: expected {expected_tef_mult}, got {actual_tef_mult}"
     )
-    assert actual_vuln_mult == pytest.approx(expected_vuln_mult, abs=1e-9), (
-        f"Vuln mult: expected {expected_vuln_mult}, got {actual_vuln_mult}"
-    )
+    # Avoidance is routed to Threat Event Frequency only (register C4a): the
+    # sheet carries no Vulnerability composition formula (w=0.9) for this control.
+    assert not any("1-_xlpm.opeff*0.9)" in f.replace(" ", "") for f in let_formulas), let_formulas
 
 
 def test_workbook_controls_sheet_has_low_base_high_formula_cells():
@@ -2447,8 +2462,8 @@ def test_workbook_controls_sheet_has_low_base_high_formula_cells():
       strictly ordered ``w_low < w_base < w_high`` — the ±2sigma logit
       perturbation always widens the band for any canonical weight in (0, 1).
 
-    Fixture: lec_prev_avoidance → LEC_PREVENTION, 2 nodes (TEF + Vuln)
-    → 6 band endpoint formulas + 2 canonical formulas = 8 total in Controls.
+    Fixture: lec_prev_avoidance → LEC_PREVENTION_THREAT_EVENT, 1 node (TEF;
+    register C4a) → 3 band endpoint formulas + 1 canonical formula in Controls.
     """
     import re
 
@@ -3130,7 +3145,7 @@ def test_controls_sheet_derived_row_without_a_source_shows_no_numbers():
     buf = io.BytesIO()
     wb = xlsxwriter.Workbook(buf, {"in_memory": True})
     ws = wb.add_worksheet("Controls")
-    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb))
+    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb), routing_current=True)
     wb.close()
     sheet = openpyxl.load_workbook(io.BytesIO(buf.getvalue()))["Controls"]
     row = _sheet_row_with(sheet, "derived (source unavailable)")
@@ -3227,11 +3242,13 @@ def test_controls_sheet_shows_a_stored_zero_and_its_formula_matches_the_engine(c
     # expected (hand): 1 - cap*cov*rel*w ; actual: engine's composed multipliers
     engine = composed_node_multipliers([snap])
     sheet = _standalone_multipliers(ws)
-    assert set(sheet) == {"threat_event_frequency", "vulnerability"}
+    # Resistance is routed to vulnerability only (register C4a): one node row.
+    assert set(sheet) == {"vulnerability"}
+    assert engine["threat_event_frequency"] == 1.0
     for node, value in sheet.items():
         assert value == pytest.approx(engine[node], rel=1e-12), node
     if cov == 0.0 or rel == 0.0:
-        assert sheet == {"threat_event_frequency": 1.0, "vulnerability": 1.0}  # no-effect
+        assert sheet == {"vulnerability": 1.0}  # no-effect
 
 
 def test_controls_sheet_defaults_a_missing_coverage_or_reliability_to_one():
@@ -3246,7 +3263,7 @@ def test_controls_sheet_defaults_a_missing_coverage_or_reliability_to_one():
     buf = io.BytesIO()
     wb = xlsxwriter.Workbook(buf, {"in_memory": True})
     ws = wb.add_worksheet("Controls")
-    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb))
+    _write_controls_sheet(ws, controls_snapshot=[snap], styles=_Styles(wb), routing_current=True)
     wb.close()
     sheet = openpyxl.load_workbook(io.BytesIO(buf.getvalue()))["Controls"]
     assert _sheet_row_with(sheet, "lec_prev_resistance — ")[1:5] == ("probability", 0.75, 1, 1)

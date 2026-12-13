@@ -203,7 +203,9 @@ def test_app_built_variant_matches_task1_hand_math_anchor():
         0.474656, rel=1e-12
     )
     m = _group_comp_to_node_multipliers(comp)
-    assert m["threat_event_frequency"] == pytest.approx(0.6202752, rel=1e-12)
+    # Register C4a: EDR carries Resistance only, which no longer reaches TEF
+    # (was 1 - 0.8 * 0.474656 = 0.6202752 while prevention fed both nodes).
+    assert m["threat_event_frequency"] == 1.0
     assert m["vulnerability"] == pytest.approx(0.5728096, rel=1e-12)
     linked = compose_groups([_v3_to_fair_cam_control(edr), _v3_to_fair_cam_control(pm)])
     assert linked.group_effectiveness[BooleanGroup.LEC_PREVENTION] == pytest.approx(

@@ -117,10 +117,9 @@ def test_basis_is_representative_value_not_distribution_mean():
     basis statistic drifts to the lognormal mean.
 
     Expected value derivation (hand math — NOT derived by calling the code under test):
-      LEC_PREVENTION weights (GROUP_NODE_MAPPING):
-        threat_event_frequency weight = 0.8, vulnerability weight = 0.9
+      Resistance is routed to vulnerability only (register C4a), weight 0.9:
       With E=0.6:
-        tef_mult  = 1 - 0.6 * 0.8 = 0.52
+        tef_mult  = 1.0   (Resistance does not reach threat event frequency)
         vuln_mult = 1 - 0.6 * 0.9 = 0.46
       Base scalars (from representative_value):
         b_tef  = 2.0   (symmetric PERT mode)
@@ -128,8 +127,8 @@ def test_basis_is_representative_value_not_distribution_mean():
         b_pl   = 1_000_000  (symmetric PERT mode)
         b_sl   = 400_000    (LOGNORMAL median = exp(mu), NOT exp(mu+sigma^2/2)≈659_489)
       original_ale = 2.0 * 0.5 * (1_000_000 + 400_000) = 1_400_000
-      adjusted_ale = 2.0 * 0.52 * 0.5 * 0.46 * (1_000_000 + 400_000) = 334_880
-      v({r})       = 1_400_000 - 334_880 = 1_065_120
+      adjusted_ale = 2.0 * 1.0 * 0.5 * 0.46 * (1_000_000 + 400_000) = 644_000
+      v({r})       = 1_400_000 - 644_000 = 756_000
 
     If the implementation used the lognormal MEAN (~659_489) instead of the median
     (400_000) for b_sl, original_ale would be ~2_059_489, adjusted_ale ~494_677, and
@@ -148,7 +147,7 @@ def test_basis_is_representative_value_not_distribution_mean():
         secondary_loss=FAIRDistribution(DistributionType.LOGNORMAL, {"mean": mu, "sigma": sigma}),
     )
 
-    # Control: LEC_PREVENTION (OR group) — tef weight=0.8, vuln weight=0.9
+    # Control: Resistance (LEC_PREVENTION_RESISTANCE leaf) — vuln weight=0.9
     r = make_control(
         control_id="r",
         assignments=[("lec_prev_resistance", "probability", 0.6)],
@@ -160,11 +159,11 @@ def test_basis_is_representative_value_not_distribution_mean():
     b_pl = 1_000_000.0
     b_sl_median = math.exp(mu)  # = 400_000.0 exactly
 
-    tef_mult = 1 - 0.6 * 0.8  # = 0.52
+    tef_mult = 1.0  # Resistance does not reach TEF (register C4a)
     vuln_mult = 1 - 0.6 * 0.9  # = 0.46
 
     original_ale = b_tef * b_vuln * (b_pl + b_sl_median)
     adjusted_ale = b_tef * tef_mult * b_vuln * vuln_mult * (b_pl + b_sl_median)
-    expected_v = original_ale - adjusted_ale  # = 1_064_224.0
+    expected_v = original_ale - adjusted_ale  # = 756_000.0
 
     assert subset_reduction_closed_form(fp, [r]) == pytest.approx(expected_v)

@@ -31,11 +31,16 @@ def test_response_weights_labeled_implementation_calibration():
     assert m.weights_provenance == "implementation-calibration"
 
 
-def test_prevention_keeps_frequency_targets_with_current_weights():
-    # Audit note: Prevention node targets retained (re-routing is out of scope).
-    m = GROUP_NODE_MAPPING[BooleanGroup.LEC_PREVENTION]
-    assert set(m.targets) == {"threat_event_frequency", "vulnerability"}
-    assert m.weights == {"threat_event_frequency": 0.8, "vulnerability": 0.9}
+def test_prevention_routed_per_function_with_current_weights():
+    # Register C4a: the weights are unchanged (0.8 / 0.9); each now sits on the
+    # leaf of the function(s) it applies to, and the composite has no target.
+    assert GROUP_NODE_MAPPING[BooleanGroup.LEC_PREVENTION].targets == ()
+    tef = GROUP_NODE_MAPPING[BooleanGroup.LEC_PREVENTION_THREAT_EVENT]
+    assert tef.targets == ("threat_event_frequency",)
+    assert tef.weights == {"threat_event_frequency": 0.8}
+    res = GROUP_NODE_MAPPING[BooleanGroup.LEC_PREVENTION_RESISTANCE]
+    assert res.targets == ("vulnerability",)
+    assert res.weights == {"vulnerability": 0.9}
 
 
 def test_detection_pair_drives_magnitude_via_response_reroute():

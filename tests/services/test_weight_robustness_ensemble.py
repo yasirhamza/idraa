@@ -137,7 +137,7 @@ def test_stability_vs_canonical_not_modal():
         mapping, _kappa = draw  # widened contract: unpack the EnsembleDraw
         if mapping is None:
             return {"a": 300.0, "b": 90.0, "c": 85.0}
-        w = mapping[BooleanGroup.LEC_PREVENTION].weights["threat_event_frequency"]
+        w = mapping[BooleanGroup.LEC_PREVENTION_THREAT_EVENT].weights["threat_event_frequency"]
         if w > 0.95:  # ~6% at σ=1.0; only here does a rank first
             return {"a": 300.0, "b": 90.0, "c": 85.0}
         return {"a": 50.0, "b": 90.0, "c": 85.0}  # a last (rank 2)
@@ -201,7 +201,7 @@ def test_sigma_sensitivity_near_tie_monotone():
         mapping, _kappa = draw  # widened contract: unpack the EnsembleDraw
         if mapping is None:
             return {"nt_a": nt_a_canonical, "nt_b": nt_b_value, "c": 100.0}
-        w = mapping[BooleanGroup.LEC_PREVENTION].weights["threat_event_frequency"]
+        w = mapping[BooleanGroup.LEC_PREVENTION_THREAT_EVENT].weights["threat_event_frequency"]
         return {"nt_a": nt_a_canonical * w / w_canon, "nt_b": nt_b_value, "c": 100.0}
 
     cids = ["nt_a", "nt_b", "c"]  # canonical descending order
@@ -299,10 +299,18 @@ def test_correlation_groups_cover_kappa_and_guard_passes() -> None:
 
 
 def test_correlation_group_order_pins_prevention_magnitude_draws() -> None:
-    """'meta' replaced 'vmc' IN PLACE (third position) so the shared-z draw
-    sequence for prevention/magnitude is unchanged across the slice
-    (seeded-reproducibility guard)."""
-    assert list(CORRELATION_GROUPS.keys()) == ["prevention", "magnitude", "meta"]
+    """Seeded-reproducibility guard. The caller's generator yields its variates to
+    prevention_frequency, magnitude and meta in this order — the same three draws
+    the pre-R3 groups (prevention, magnitude, meta) consumed. prevention_resistance
+    sits second in the dict but draws from a spawned child stream, so it does not
+    shift the others (register C4a/D3; pinned per draw in
+    tests/services/test_prevention_routing_app.py)."""
+    assert list(CORRELATION_GROUPS.keys()) == [
+        "prevention_frequency",
+        "prevention_resistance",
+        "magnitude",
+        "meta",
+    ]
 
 
 def test_sample_ensemble_draw_perturbs_kappa() -> None:

@@ -33,6 +33,8 @@ from fair_cam.models.composition_topology import (
     GROUP_MEMBERSHIP,
     GROUP_NODE_MAPPING,
     GROUP_TYPE,
+    OR_COMPOSITE_GROUPS,
+    OR_COMPOSITE_RECIPES,
     PAIR_GROUPS,
     PAIR_RECIPES,
     BooleanGroup,
@@ -130,7 +132,7 @@ def _batched_lec_group_effectiveness(
 
     # Pass 1 — leaf LEC groups (iterate BooleanGroup for stable order; skip pairs).
     for group in BooleanGroup:
-        if group not in _LEC_GROUPS or group in PAIR_GROUPS:
+        if group not in _LEC_GROUPS or group in PAIR_GROUPS or group in OR_COMPOSITE_GROUPS:
             continue
         sub_effs: dict[FairCamSubFunction, np.ndarray] = {
             sf: _or_arr(opeffs, k) for sf, opeffs in by_group.get(group, {}).items()
@@ -162,6 +164,15 @@ def _batched_lec_group_effectiveness(
             if left_eff is not None and right_eff is not None
             else None
         )
+
+    # Pass 3 — OR-composite groups (register C4a): OR of the child leaf outputs,
+    # mirroring the scalar pass 3 (children are OR leaves, never None).
+    for composite, children in OR_COMPOSITE_RECIPES.items():
+        if composite not in _LEC_GROUPS:
+            continue
+        child_effs = [group_eff[child] for child in children]
+        present = [e for e in child_effs if e is not None]
+        group_eff[composite] = _or_arr(present, k) if len(present) == len(child_effs) else None
 
     return group_eff
 
@@ -204,6 +215,16 @@ def finalize_reduce_batched(
     for group, canon in GROUP_NODE_MAPPING.items():
         if not canon.targets:
             continue
+        if group in OR_COMPOSITE_GROUPS:
+            # Topology tripwire: this loop reads the CANONICAL table (the caller's
+            # per-draw weights arrive as node_weight_arrs), so unlike the scalar
+            # guard it fires only if the canonical topology itself ever gives a
+            # composite node targets.
+            raise ValueError(
+                f"composite group {group.value!r} carries node targets "
+                f"{tuple(canon.targets)!r}; its node effect is applied through "
+                "its child groups only"
+            )
         if group == BooleanGroup.LEC_DETECTION_RESPONSE_PAIR:
             continue
         if group == BooleanGroup.LEC_RESPONSE:

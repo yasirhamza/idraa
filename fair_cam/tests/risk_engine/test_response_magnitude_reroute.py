@@ -15,7 +15,8 @@ now guard the production routing directly. The invariants are unchanged:
 
   * Response-only control reduces magnitude, never frequency/vuln (D4 re-route).
   * No Detection present => Response benefit gated to zero (D8 AND-gate).
-  * Prevention OR-composes to TEF/Vuln (full migration; not per-control).
+  * Prevention composes per group and is routed per function (register C4a):
+    Avoidance ∨ Deterrence → TEF, Resistance → Vuln (not per-control).
   * No controls => identity multipliers.
 """
 
@@ -100,13 +101,15 @@ def test_response_without_detection_leaves_magnitude_unchanged() -> None:
     assert all(m[node] == 1.0 for node in _NODES)
 
 
-def test_prevention_or_composes_to_tef_and_vuln() -> None:
-    """Full migration: Prevention OR-composes across sub-functions -> TEF/Vuln.
+def test_prevention_is_routed_per_function_to_tef_and_vuln() -> None:
+    """Prevention is routed per function (register C4a): Deterrence -> TEF,
+    Resistance -> Vulnerability; the reported composite is still the OR.
 
-    Two Prevention sub-functions at probability 0.5 and 0.4 (single control):
-      OR within group across sub-functions = 1 - (1-0.5)(1-0.4) = 0.7
-      tef multiplier = 1 - 0.7*0.8 = 0.44
-      vuln multiplier = 1 - 0.7*0.9 = 0.37
+    Resistance 0.5 and Deterrence 0.4 (single control):
+      composite E_prev = 1 - (1-0.5)(1-0.4) = 0.7 (reported, not applied)
+      tef multiplier  = 1 - 0.4*0.8 = 0.68   (Deterrence only)
+      vuln multiplier = 1 - 0.5*0.9 = 0.55   (Resistance only)
+    Before the per-function routing both nodes saw 0.7 (0.44 and 0.37).
     """
     prevention = make_control(
         control_id="prev",
@@ -120,8 +123,8 @@ def test_prevention_or_composes_to_tef_and_vuln() -> None:
     assert e_prev == pytest.approx(0.7)
 
     m = _group_comp_to_node_multipliers(comp)
-    assert m["threat_event_frequency"] == pytest.approx(1 - 0.7 * 0.8)
-    assert m["vulnerability"] == pytest.approx(1 - 0.7 * 0.9)
+    assert m["threat_event_frequency"] == pytest.approx(1 - 0.4 * 0.8)
+    assert m["vulnerability"] == pytest.approx(1 - 0.5 * 0.9)
     # Magnitude untouched by Prevention.
     assert m["primary_loss"] == 1.0
     assert m["secondary_loss"] == 1.0

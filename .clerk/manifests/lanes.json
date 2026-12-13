@@ -115,6 +115,8 @@
     "tests/services/test_weight_robustness_ensemble.py",
     "tests/services/test_shapley_453_regression.py",
     "scripts/sweep_library_secondary_response.py",
+    "scripts/sweep_prevention_routing_prod_rows.py",
+    "tests/services/test_verification_workbook_routing_guard.py",
     "src/idraa/models/overlay.py",
     "src/idraa/templates/scenarios/confirm_loss_refresh.html",
     "src/idraa/schemas/control_library.py",

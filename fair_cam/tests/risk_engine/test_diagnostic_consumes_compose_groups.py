@@ -22,15 +22,17 @@ from __future__ import annotations
 import pytest
 
 from fair_cam.models.composition_topology import (
+    OR_COMPOSITE_RECIPES,
     PAIR_RECIPES,
     BooleanGroup,
 )
+from fair_cam.models.control import Control
 from fair_cam.models.sub_function import FairCamSubFunction
 from fair_cam.risk_engine.group_composition import build_group_effectiveness_reports, compose_groups
 from fair_cam.tests.risk_engine._helpers import make_control
 
 
-def _build_controls():
+def _build_controls() -> list[Control]:
     # Spans LEC Prevention (OR), Detection (AND), Response (WEAK_AND incl.
     # CURRENCY), so the pair group LEC_DETECTION_RESPONSE_PAIR is exercised.
     prevention = make_control(
@@ -70,7 +72,7 @@ def test_diagnostic_reports_equal_shared_compose_groups():
 
     # Leaf groups: every field traces to the shared GroupComposition.
     for group, rpt in reports.items():
-        if group in PAIR_RECIPES:
+        if group in PAIR_RECIPES or group in OR_COMPOSITE_RECIPES:
             continue
         if rpt.group_effectiveness is None:
             assert comp.group_effectiveness[group] is None
@@ -83,6 +85,29 @@ def test_diagnostic_reports_equal_shared_compose_groups():
         assert rpt.non_opeff_excluded_sub_functions == sorted(
             {sf for sf, _ in excluded}, key=lambda x: x.value
         )
+
+
+def test_diagnostic_composite_report_is_the_union_of_its_children():
+    """Register C4a: LEC_PREVENTION is an OR composite of the two prevention
+    leaves. Its report carries the shared composed value and the union of the
+    children's sub-function entries, contributing ids and currency bookkeeping."""
+    controls = _build_controls()
+
+    reports = build_group_effectiveness_reports(controls)
+    comp = compose_groups(controls)
+
+    for composite, children in OR_COMPOSITE_RECIPES.items():
+        rpt = reports[composite]
+        assert rpt.group_effectiveness == pytest.approx(comp.group_effectiveness[composite])
+        assert rpt.contributing_control_ids == comp.contributing_control_ids[composite]
+        merged: dict[FairCamSubFunction, float] = {}
+        for child in children:
+            merged.update(comp.sub_function_effectiveness[child])
+        assert rpt.sub_function_effectivenesses == merged
+        assert rpt.non_opeff_excluded_count == sum(
+            len(comp.currency_excluded[child]) for child in children
+        )
+        assert composite not in comp.sub_function_effectiveness
 
 
 def test_diagnostic_pair_group_equals_shared_pair_output():
