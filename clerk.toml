@@ -204,6 +204,14 @@ subjects = [
 "pyproject.toml" = "gate-integrity"
 "**/conftest.py" = "gate-integrity"
 "tests/contracts/test_org_scoped_models_parity.py" = "gate-integrity"
+"src/idraa/tasks/build_css.py" = "gate-integrity"  # #255
+"src/idraa/tasks/vendor_sync.py" = "gate-integrity"  # #255
+"src/idraa/tasks/vendored_assets.py" = "gate-integrity"  # #255
+"src/idraa/static/vendor/integrity.json" = "gate-integrity"  # #255
+"package.json" = "gate-integrity"  # #255
+"tests/unit/test_vendored_js_assets.py" = "gate-integrity"  # #255
+"tests/unit/test_vendored_css_assets.py" = "gate-integrity"  # #255
+"tests/unit/test_vendored_version_manifest.py" = "gate-integrity"  # #255
 
 [gates]
 citations_manifest = ".clerk/manifests/citations.json"
