@@ -288,3 +288,49 @@ async def test_security_headers_on_forced_500_prod_includes_hsts(
             assert r.headers.get("strict-transport-security") == HSTS_VALUE
     finally:
         config.reset_for_tests()
+
+
+async def test_uat_pre_gate_401_carries_the_headers_in_the_real_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pre-gate sits outside SecurityHeadersMiddleware, so its 401 is not decorated by it;
+    the pre-gate applies the same header map itself (no HSTS outside prod)."""
+    monkeypatch.setenv("UAT_BASIC_AUTH_USER", "uat")
+    monkeypatch.setenv("UAT_BASIC_AUTH_PASSWORD", "p" * 20)
+    config.reset_for_tests()
+    try:
+        app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.get("/scenarios")
+            assert r.status_code == 401
+            assert r.headers["www-authenticate"] == 'Basic realm="Idraa UAT"'
+            for name, value in EXPECTED_HEADERS.items():
+                assert r.headers.get(name) == value, f"{name} missing/wrong on the 401"
+            assert r.headers["content-security-policy"] == CSP_POLICY
+            assert "strict-transport-security" not in r.headers
+    finally:
+        config.reset_for_tests()
+
+
+async def test_uat_pre_gate_401_carries_hsts_when_environment_prod(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "prod")
+    monkeypatch.setenv("SESSION_SECRET", "a" * 32)
+    monkeypatch.setenv("WEBAUTHN_RP_ID", "example.test")
+    monkeypatch.setenv("WEBAUTHN_ORIGINS", "https://example.test")
+    monkeypatch.setenv("MFA_ENCRYPTION_KEY", "c" * 32)
+    monkeypatch.setenv("UAT_BASIC_AUTH_USER", "uat")
+    monkeypatch.setenv("UAT_BASIC_AUTH_PASSWORD", "p" * 20)
+    config.reset_for_tests()
+    try:
+        app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.get("/scenarios")
+            assert r.status_code == 401
+            assert r.headers.get("strict-transport-security") == HSTS_VALUE
+            for name, value in EXPECTED_HEADERS.items():
+                assert r.headers.get(name) == value
+            assert r.headers["www-authenticate"] == 'Basic realm="Idraa UAT"'
+    finally:
+        config.reset_for_tests()

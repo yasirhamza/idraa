@@ -49,6 +49,14 @@ Idraa FastAPI process (single VM: performance / 2 cpu / 4096mb, fly.toml:91-94)
 SQLite (Fly volume, /data/riskflow.db) — local to the VM, not network-reachable
 ```
 
+The eight middleware, outermost first, are `RequestFramingMiddleware`, `uat_basic_auth`,
+`setup_guard`, `SecurityHeadersMiddleware`, `CSRFMiddleware`, `SessionMiddleware`,
+`EnrollmentGuardMiddleware` and `MaintenanceBadgeCountMiddleware`; `uat_basic_auth` and
+`setup_guard` are function-style layers Starlette wraps in `BaseHTTPMiddleware`, so they are
+named by their dispatch functions. `tests/arch/test_threat_model_names_every_middleware.py`
+fails when an installed middleware (its class name, or its dispatch name for those two) is not
+named in backticks in this document's prose.
+
 Eleven labeled boundaries (B0–B10), each taken in turn below under a STRIDE
 pass. **S**poofing / **T**ampering / **R**epudiation / **I**nformation
 disclosure / **D**enial of service / **E**levation of privilege — only the
@@ -98,23 +106,23 @@ full-doc re-audit. This is the app's outermost **authentication** layer (only
 the B1 request-framing guard sits outside it, since 2026-09)
 (`middleware/uat_basic_auth.py`, wired at `app.py:1289`; confirmed order
 `app.py:1231-1295`) — outside even `setup_guard` (which carries no boundary
-letter of its own; see §6), the security headers (so its 401s carry none), B3's CSRF and B2's session auth. A single
+letter of its own; see §6), the security headers (so it stamps the same header map on its own 401s, HSTS included in prod; pinned by `tests/integration/test_uat_basic_auth.py` and `tests/integration/test_security_headers.py`), B3's CSRF and B2's session auth. A single
 shared HTTP Basic credential gating the hosted UAT
 deployment, layered ON TOP of the app's normal `/login` session auth (compromising
 the edge credential does not equal compromising the app, per the module
 docstring).
 
 - **S/E**: when `UAT_BASIC_AUTH_PASSWORD` is unset (dev/test/local docker),
-  the middleware is a pure no-op (`uat_basic_auth.py:77-78`) — this boundary
+  the middleware is a pure no-op (`uat_basic_auth.py:93-94`) — this boundary
   doesn't exist outside the hosted UAT runtime. When set, every request
   without a valid `Authorization: Basic` header 401s
-  (`_check_auth`, `uat_basic_auth.py:103-137`), except the exact paths in
-  `EXEMPT_PATHS` (`uat_basic_auth.py:33-48` — `/healthz` plus enumerated PWA install assets),
-  and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:74`) — a guard against a future
+  (`_check_auth`, `uat_basic_auth.py:115-149`), except the exact paths in
+  `EXEMPT_PATHS` (`uat_basic_auth.py:34-49` — `/healthz` plus enumerated PWA install assets),
+  and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:90`) — a guard against a future
   POST handler on one of those paths silently inheriting an unauthenticated
   write.
 - **T (misconfiguration)**: an empty-string `user` with a real password set
-  fails closed rather than matching any caller (`uat_basic_auth.py:82-83`,
+  fails closed rather than matching any caller (`uat_basic_auth.py:98-99`,
   explicit trap comment).
 - **S (weak credential, C6, 2026-09)**: the credential is read from
   `Settings.uat_basic_auth_user` / `uat_basic_auth_password`
@@ -125,7 +133,7 @@ docstring).
   refuses to boot. Unset stays allowed (self-hosted, no pre-gate).
 - **S (timing)**: `secrets.compare_digest` on both user and password,
   assigned to locals and AND-ed at the end rather than short-circuited
-  (`uat_basic_auth.py:135-137`) — the docstring explains the short-circuit
+  (`uat_basic_auth.py:147-149`) — the docstring explains the short-circuit
   form would leak "wrong user" vs. "wrong password" via response timing.
 - **Residual risk**: single shared credential (not per-user), by design for a UAT gate —
   compromise exposes the instance only to the inner (still-intact) session auth. Guesses are not
@@ -137,8 +145,8 @@ docstring).
   `BaseHTTPMiddleware`, their dispatch names at indices 1–2
   (that test's last assertion), so removing, reordering or swapping them fails;
   a same-named replacement would still pass.
-  What nothing checks is whether THIS DOCUMENT still enumerates the real
-  middleware stack (see §12 item 6).
+  That THIS DOCUMENT still names every middleware of the real stack is checked by
+  `tests/arch/test_threat_model_names_every_middleware.py` (named, not analysed; see §12 item 6).
 
 ## 3. B2 — Unauthenticated ↔ authenticated (session)
 
@@ -396,7 +404,7 @@ docstring).
   handlers across `routes/*.py` (every one a POST: no PUT/PATCH/DELETE route exists;
   re-derived 2026-10-23) were diffed against an auth dependency; the 6 unguarded are the
   pre-authentication login POSTs (`routes/auth.py:129,274,360,368`) plus
-  `POST /logout` (`routes/auth.py:459-463`, takes `user: User | None =
+  `POST /logout` (`routes/auth.py:472-476`, takes `user: User | None =
   Depends(current_user)` — no-op on an already-logged-out session, correct
   by design) and `/setup` (`routes/setup.py:58`), whose only first-run check is its own
   `_has_any_user` re-check (`routes/setup.py:77-78`): the outer `setup_guard`
@@ -426,7 +434,7 @@ docstring).
   and `/set-active`, §5). An admin cannot demote or deactivate themselves
   (`routes/users.py:280-287`), and disarming the last active admin is refused inside the
   write itself — `guarded_admin_disarm`'s UPDATE re-checks that another active admin
-  remains (`routes/users.py:321-344`, `services/users.py:159-194`, idraa#83). The role is
+  remains (`routes/users.py:321-344`, `services/users.py:153-188`, idraa#83). The role is
   re-read from the `users` row on every request (`middleware/session.py:58-60`), so a
   demotion takes effect on the next request; deactivation also revokes live sessions
   (cited in §3). Measured 2026-10-23: REVIEWER is named only in the same
@@ -442,8 +450,13 @@ docstring).
   read-only reader takes away. `GET /users/export.csv` is ADMIN-gated and under ADMIN step-up,
   not EXPORTS. `tests/unit/test_export_role_gate.py` walks the live route table and fails if an
   EXPORTS-gated route admits a role outside the pair without being on its one-entry exemption
-  list, so a new export cannot ship open to every role unnoticed; a route that exports without
-  EXPORTS step-up is outside what it sees. Templates hide the export buttons with
+  list, so a new export cannot ship open to every role unnoticed. A second walk in the same file
+  takes every GET route whose path ends in `.csv`, `.json`, `.xlsx`, `.gz`, `.zip` or `.pdf`, or
+  contains `/export`, and fails unless it carries EXPORTS step-up or is one of five pinned
+  exemptions with a reason (the `GET /users/export.csv` ADMIN-step-up export and four static,
+  ADMIN-only import templates and samples); mutation tests over a synthetic router pin each
+  suffix, the `/export` form and the ADMIN-is-not-EXPORTS case. The residual is a route that
+  exports under a path the pattern does not match and carries no EXPORTS step-up. Templates hide the export buttons with
   `can_export()`, a display convenience only. That includes the per-chart "Download data"
   button, which no route serves: `static/js/charts.js` builds that CSV in the browser from
   the points embedded in the page, so hiding it removes the button, not the data. A read-only
@@ -599,7 +612,7 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   (`app.py:103-106`), which Starlette constructs with
   `select_autoescape(["html", "htm", "xml"])`; confirmed live
   (`templates.env.autoescape` is the `select_autoescape` closure) and
-  confirmed total — all 146 tracked templates are `.html`, so autoescape covers every
+  confirmed total — all 147 tracked templates are `.html`, so autoescape covers every
   one; the two `| safe` bypasses emit app-built markup only (`app.py:158`'s `csrf_field()`
   Markup, the segno TOTP SVG at `templates/account/_totp.html:12`). **Alpine `x-data` is the sharp edge**: an attribute the browser
   HTML-decodes before Alpine evaluates it as a JS expression, so autoescape is
@@ -656,7 +669,18 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   The only textual hit is an explanatory comment in `app.py:108-113` about a
   CSRF context-var patch that defensively also covers `from_string` *in case
   it's ever called* — it documents an environment capability, not a used
-  one. 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
+  one. Since 2026-12 the sweep is kept by `tests/arch/test_no_template_from_string.py`, an AST
+  walk over `src/idraa` and the non-test `fair_cam` tree that fails on any `from_string`,
+  `from_code` or `compile_expression` attribute, a `from_string` or `render_template_string`
+  name, any reference (called, aliased by assignment, or held in a container) to `Template` or
+  `NativeTemplate` imported from `jinja2` (a type annotation alone is not flagged, and a local
+  name bound to a jinja2 module, `j = jinja2`, is followed), and any `from jinja2 ... import *`;
+  its allowlist is pinned empty, and mutation tests over synthetic sources show each shape
+  flagged while a comment, a string and `string.Template` are not. **Residual, what the walk
+  does not see:** a dynamic lookup such as `getattr(env, "from_string")`;
+  `env.template_class(source)` (the application reads `templates.env.template_class` to patch
+  `render`, so that attribute is not flagged); and template source reaching a loader (a
+  `DictLoader` or `FunctionLoader` fed request-derived text, then `get_template`). 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
   (`routes/scenarios.py:2412-2414`, consumed at `routes/scenarios.py:2592`) indexes a **fixed
   6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2404`), and
   two more pick one of two literals by a flag (`routes/scenarios.py:3039-3041`, `routes/help.py:134`);
@@ -673,7 +697,11 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   `Environment.from_string()` / `jinja2.Template()` /
   `render_template_string()` with any request-derived string (a "custom
   report template" or "custom email template" feature would be the natural
-  way to reintroduce this class). The security-auditor persona
+  way to reintroduce this class). The static shapes listed above now
+  fail `tests/arch/test_no_template_from_string.py`; a legitimate use would have to be named in
+  its pinned-empty allowlist, which review sees. The residual shapes (a dynamic lookup, a call
+  of `env.template_class`, request-derived text handed to a template loader) are for the
+  reviewer. The security-auditor persona
   (`CLAUDE.md` → Review ceremony) checks new templating code against this
   invariant explicitly.
 
@@ -957,8 +985,13 @@ own rate-limit-then-audit choke point
 raw email — `routes/users.py` invite and `routes/setup.py` first admin — were
 fixed in 2026-09 (advisory C4) and an AST guard,
 `tests/unit/test_audit_email_never_raw.py`, now fails on any email-keyed
-`changes=` literal not passed through `redact_email` — a tripwire: it does not
-see a `changes` dict assembled in a variable first). **Accepted residual:**
+`changes=` payload not passed through `redact_email`, whether a literal at the call or a bare
+name built in the same function (an assignment, `name[...] = ...`, `name.update(...)`,
+`dict(...)`; a bare name in place of the literal, `payload = base`, `payload.update(base)`,
+`payload |= base`, is followed to the dict it names in the same function) — a tripwire. It
+does not see a dict built in another function, received as a parameter or passed through a
+helper, and it accepts a value when `redact_email` (or any name containing "redact") appears
+anywhere inside it, so a value that mixes a redacted and a raw address passes). **Accepted residual:**
 user-create rows written BEFORE the C4 fix still hold the raw email — including
 for users since hard-deleted, whose own `user.delete` row is redacted, so the
 old create row is then the only place the address survives. They are not
@@ -1009,6 +1042,21 @@ replay additionally writes the existing `user.step_up_failed` row (first replay
 throttle when a client-IP trust strategy is configured (without one the
 throttle no-ops, as for every other step-up failure reason — a replay still
 needs the victim's session plus a captured assertion).
+
+**New action (2026-12): `user.login_passkey_inactive`.** Written by `login_passkey_verify` when a
+WebAuthn assertion VERIFIED (signature, counter, single-use challenge claim) for a credential
+whose owner is deactivated; `changes` is empty, `user_id` and `entity_id` are the owner, and the
+IP is the best-effort audit IP. Closes the gap in §12 item 13. **Write-amplification bound:** it
+needs a valid assertion from the deactivated user's own authenticator (random submissions fail
+verification first) and yields at most one row per challenge, because the challenge is claimed and
+the counter persisted before the branch: a resend of the same assertion fails the counter check or
+the claim. The per-source login throttle also counts the attempt when a client-IP trust strategy
+is configured. **No per-account ceiling:** the bound is one row per consumed challenge, and,
+unlike the failed-password-login rows (`_FAILED_LOGIN_AUDIT_CAP`, above), nothing caps these
+rows per account. Where a source throttle applies it limits the rate per source, not the total;
+where none applies (no client-IP trust strategy configured, or `auth_ip_max_failed_logins` of
+0) only the number of assertions the owner's authenticator will sign does. Each row still needs
+a valid assertion from the account owner's own authenticator.
 
 **New action (B6, 2026-08-15): `user.recovery_code_claim_lost`.** Written by
 `verify_totp_or_recovery` (`services/second_factor.py:159-172`) when a submitted
@@ -1110,9 +1158,12 @@ watching:
    promotion stays analyst/admin (#51; help copy #285). Not a defect.
 6. The `uat_basic_auth` boundary (§2a) was **entirely absent** from this
    document's first version — found only by the 2026-08-05 full re-audit, not
-   by any per-PR review. Nothing automated enumerates the middleware stack
-   against this doc's boundary list, so a future middleware could go
-   undocumented the same way. §13's cadence is the only control.
+   by any per-PR review. Since 2026-12
+   `tests/arch/test_threat_model_names_every_middleware.py` fails when an installed middleware
+   (its class name, or the dispatch name of a function-style one) is not named in backticks in
+   this document, so a future middleware can no longer go unmentioned the same way. Residual: it
+   checks that each middleware is NAMED, not that its boundary analysis is adequate; §13's
+   cadence remains the only control for that.
 7. **Cross-org 404 access logging (C1 partial, 2026-08-09).** RBAC 403s now log
    (§6/§11), but a cross-org `*_for_org` **404** — the IDOR-probe signal — still
    leaves no request-level trace carrying user identity. A proper fix is a
@@ -1186,11 +1237,15 @@ watching:
     gate-integrity path. The pin lives in the same repository as `ci.yml`; every edit to
     `.github/**` or `tests/arch/**` is, by project policy (the review ceremony's
     gate-integrity paths, not a GitHub-enforced review), a reviewed change.
-13. **WebAuthn login: an inactive user's passkey use advances the counter with no
-    audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
-    `sign_count`/`last_used_at` before its active-user check, and the inactive
-    branch returns without an `AuditWriter` call (`routes/auth.py:434-440`); the
-    request-end commit persists the counter. Low: the account is already inactive.
+13. ~~**WebAuthn login: an inactive user's passkey use leaves no audit row (C3 in
+    GHSA-46jj-823j-mjj9).**~~ — **CLOSED 2026-12.** `login_passkey_verify` still writes
+    `sign_count`/`last_used_at` before its active-user check; the inactive branch
+    (`routes/auth.py:434-453`) now also writes a `user.login_passkey_inactive` row (§11) when
+    the credential's owner exists, pinned by `tests/integration/test_login_passkey.py`. The
+    counter still advances for an inactive account (the request-end commit persists it).
+    Accepted: the assertion did verify, the account is already inactive, and the advance only
+    makes a resend of that assertion fail the counter check. The new rows are bounded one per
+    consumed challenge, with no per-account ceiling (§11).
 14. **Attribution leave-one-out time grows with the square of a scenario's control count
     (#299, #301).** Leave-one-out has no control cap, there is no per-scenario cap
     on links (explicit plus inherited org-wide), and the evaluation budget (§10) counts

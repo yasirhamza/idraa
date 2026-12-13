@@ -18,6 +18,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from idraa.middleware.security_headers import HSTS_VALUE, security_header_map
 from idraa.middleware.uat_basic_auth import uat_basic_auth_factory
 
 
@@ -26,9 +27,16 @@ def _basic(user: str, password: str) -> str:
     return f"Basic {base64.b64encode(raw).decode('ascii')}"
 
 
-def _build_app(*, user: str | None, password: str | None) -> FastAPI:
+def _build_app(
+    *, user: str | None, password: str | None, enable_hsts: bool | None = None
+) -> FastAPI:
     app = FastAPI()
-    app.middleware("http")(uat_basic_auth_factory(user=user, password=password))
+    if enable_hsts is None:
+        app.middleware("http")(uat_basic_auth_factory(user=user, password=password))
+    else:
+        app.middleware("http")(
+            uat_basic_auth_factory(user=user, password=password, enable_hsts=enable_hsts)
+        )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -182,3 +190,54 @@ def test_pwa_install_assets_exempt_without_auth() -> None:
     assert client.get("/static/css/app.css").status_code == 401
     # and the app proper stays gated
     assert client.get("/scenarios").status_code == 401
+
+
+# --- the 401 is produced outside SecurityHeadersMiddleware, so it carries the headers itself ---
+_401_REQUESTS: list[tuple[str, dict[str, str], str | None]] = [
+    ("missing credentials", {}, "hunter2"),
+    ("wrong password", {"Authorization": _basic("admin", "wrong")}, "hunter2"),
+    ("non-Basic scheme", {"Authorization": "Bearer abc"}, "hunter2"),
+    ("malformed base64", {"Authorization": "Basic !!!not-base64!!!"}, "hunter2"),
+]
+
+
+def test_401_carries_every_security_header_and_keeps_www_authenticate() -> None:
+    expected = security_header_map(False)
+    for label, headers, password in _401_REQUESTS:
+        client = TestClient(_build_app(user="admin", password=password))
+        r = client.get("/scenarios", headers=headers)
+        assert r.status_code == 401, label
+        assert r.headers["www-authenticate"] == 'Basic realm="Idraa UAT"', label
+        for name, value in expected.items():
+            assert r.headers.get(name) == value, f"{name} missing/wrong on the 401 ({label})"
+        assert "strict-transport-security" not in r.headers, label
+
+
+def test_401_for_an_empty_user_misconfiguration_carries_the_headers_too() -> None:
+    r = TestClient(_build_app(user="", password="hunter2")).get("/scenarios")
+    assert r.status_code == 401
+    for name, value in security_header_map(False).items():
+        assert r.headers.get(name) == value, name
+
+
+def test_401_carries_hsts_when_the_app_is_prod() -> None:
+    client = TestClient(_build_app(user="admin", password="hunter2", enable_hsts=True))
+    r = client.get("/scenarios")
+    assert r.status_code == 401
+    assert r.headers["strict-transport-security"] == HSTS_VALUE
+    for name, value in security_header_map(True).items():
+        assert r.headers.get(name) == value, name
+    assert r.headers["www-authenticate"] == 'Basic realm="Idraa UAT"'
+
+
+def test_only_the_401_gets_headers_from_the_pre_gate() -> None:
+    """A response the pre-gate lets through is left to the inner SecurityHeadersMiddleware:
+    the pre-gate adds nothing to it (this isolated app has no inner stack)."""
+    client = TestClient(_build_app(user="admin", password="hunter2"))
+    ok = client.get("/scenarios", headers={"Authorization": _basic("admin", "hunter2")})
+    assert ok.status_code == 200
+    assert "x-frame-options" not in ok.headers
+    assert "content-security-policy" not in ok.headers
+    health = client.get("/healthz")
+    assert health.status_code == 200
+    assert "x-frame-options" not in health.headers
