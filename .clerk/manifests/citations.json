@@ -79,7 +79,7 @@
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/auth.py", "line": 422, "pattern": "replay_user = await db.get(User, cred.user_id)  # org-scope: ok — verified-cred owner", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/auth.py", "line": 434, "pattern": "cred.sign_count = new_count", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/auth.py", "line": 437, "pattern": "user = await db.get(User, cred.user_id)  # org-scope: ok — verified-cred owner", "regex": false},
-  {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/auth.py", "line": 459, "pattern": "@router.post(\"/logout\")", "regex": false},
+  {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/auth.py", "line": 472, "pattern": "@router.post(\"/logout\")", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/control_library.py", "line": 52, "pattern": "_VIEWER_PLUS = require_role(UserRole.VIEWER, UserRole.ANALYST, UserRole.REVIEWER, UserRole.ADMIN)", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/control_library.py", "line": 217, "pattern": "user: User = Depends(_VIEWER_PLUS),", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/control_library.py", "line": 256, "pattern": "user: User = Depends(_VIEWER_PLUS),", "regex": false},

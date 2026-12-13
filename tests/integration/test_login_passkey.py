@@ -23,13 +23,14 @@ import asyncio
 import uuid
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idraa.models.audit_log import AuditLog
 from idraa.models.mfa import WebAuthnCredential
 from idraa.models.session import AuthSession
+from idraa.models.user import User
 
 
 async def _csrf_token(client: AsyncClient) -> str:
@@ -151,3 +152,99 @@ async def test_login_passkey_concurrent_verify_mints_one_session(
 
     sessions = (await db_session.execute(select(func.count()).select_from(AuthSession))).scalar()
     assert sessions == 1
+
+
+async def _deactivate(db_session: AsyncSession, user_id: uuid.UUID) -> None:
+    user = await db_session.get(User, user_id)
+    assert user is not None
+    user.is_active = False
+    await db_session.commit()
+
+
+async def test_login_passkey_inactive_user_is_refused_and_audited_once(
+    db_session: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An inactive user's valid assertion is refused exactly as before ("inactive", 400, no
+    session) and now leaves ONE ``user.login_passkey_inactive`` row naming that user
+    (threat model section 12 item 13). The signature counter still advances: the assertion
+    verified, only the account is inactive."""
+    from idraa.services import webauthn_service
+
+    user_id = await _seed_user_with_passkey(db_session, cred_id=b"inactive-cred")
+    await _deactivate(db_session, user_id)
+    monkeypatch.setattr(webauthn_service, "verify_authentication", lambda *a, **k: 7)
+
+    token = await _csrf_token(client)
+    raw_challenge = await _mint_challenge_cookie(client, token)
+    payload = {"credential": {"rawId": "aW5hY3RpdmUtY3JlZA"}}  # base64url("inactive-cred")
+
+    async def _verify() -> Response:
+        client.cookies.set("rf_webauthn_challenge", raw_challenge)
+        return await client.post(
+            "/login/passkey/verify", json=payload, headers={"X-CSRF-Token": token}
+        )
+
+    r1 = await _verify()
+    assert r1.status_code == 400
+    assert r1.json() == {"error": "inactive"}
+
+    # The counter write persisted (the request-end commit), so resending the same assertion
+    # fails the counter check before it reaches the branch: the row stays at one.
+    for _ in range(2):
+        again = await _verify()
+        assert again.status_code == 400
+        assert again.json() == {"error": "counter"}
+
+    rows = (
+        (
+            await db_session.execute(
+                select(AuditLog).where(AuditLog.action == "user.login_passkey_inactive")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row.entity_type, row.entity_id, row.user_id) == ("user", user_id, user_id)
+    assert row.changes == {}
+    assert row.ip_address is not None
+
+    # No session minted, no success row; the counter advanced (acceptable: account inactive).
+    assert (await db_session.execute(select(func.count()).select_from(AuthSession))).scalar() == 0
+    success = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "user.login_passkey")
+        )
+    ).scalar()
+    assert success == 0
+    cred = (await db_session.execute(select(WebAuthnCredential))).scalars().one()
+    await db_session.refresh(cred)
+    assert cred.sign_count == 7
+
+
+async def test_login_passkey_active_user_writes_no_inactive_row(
+    db_session: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The active path is unchanged: a session, the ``user.login_passkey`` row, no inactive row."""
+    from idraa.services import webauthn_service
+
+    await _seed_user_with_passkey(db_session, cred_id=b"active-cred")
+    monkeypatch.setattr(webauthn_service, "verify_authentication", lambda *a, **k: 0)
+
+    token = await _csrf_token(client)
+    raw_challenge = await _mint_challenge_cookie(client, token)
+    client.cookies.set("rf_webauthn_challenge", raw_challenge)
+    r = await client.post(
+        "/login/passkey/verify",
+        json={"credential": {"rawId": "YWN0aXZlLWNyZWQ"}},  # base64url("active-cred")
+        headers={"X-CSRF-Token": token},
+    )
+    assert r.status_code == 200
+
+    actions = (await db_session.execute(select(AuditLog.action))).scalars().all()
+    assert "user.login_passkey" in actions
+    assert "user.login_passkey_inactive" not in actions
+    assert (await db_session.execute(select(func.count()).select_from(AuthSession))).scalar() == 1

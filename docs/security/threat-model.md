@@ -404,7 +404,7 @@ docstring).
   handlers across `routes/*.py` (every one a POST: no PUT/PATCH/DELETE route exists;
   re-derived 2026-10-23) were diffed against an auth dependency; the 6 unguarded are the
   pre-authentication login POSTs (`routes/auth.py:129,274,360,368`) plus
-  `POST /logout` (`routes/auth.py:459-463`, takes `user: User | None =
+  `POST /logout` (`routes/auth.py:472-476`, takes `user: User | None =
   Depends(current_user)` — no-op on an already-logged-out session, correct
   by design) and `/setup` (`routes/setup.py:58`), whose only first-run check is its own
   `_has_any_user` re-check (`routes/setup.py:77-78`): the outer `setup_guard`
@@ -1032,6 +1032,16 @@ throttle when a client-IP trust strategy is configured (without one the
 throttle no-ops, as for every other step-up failure reason — a replay still
 needs the victim's session plus a captured assertion).
 
+**New action (2026-12): `user.login_passkey_inactive`.** Written by `login_passkey_verify` when a
+WebAuthn assertion VERIFIED (signature, counter, single-use challenge claim) for a credential
+whose owner is deactivated; `changes` is empty, `user_id` and `entity_id` are the owner, and the
+IP is the best-effort audit IP. Closes the gap in §12 item 13. **Write-amplification bound:** it
+needs a valid assertion from the deactivated user's own authenticator (random submissions fail
+verification first) and yields at most one row per challenge, because the challenge is claimed and
+the counter persisted before the branch: a resend of the same assertion fails the counter check or
+the claim. The per-source login throttle also counts the attempt when a client-IP trust strategy
+is configured.
+
 **New action (B6, 2026-08-15): `user.recovery_code_claim_lost`.** Written by
 `verify_totp_or_recovery` (`services/second_factor.py:159-172`) when a submitted
 recovery code hash-matched an unused row at SELECT time but LOST the atomic
@@ -1211,11 +1221,14 @@ watching:
     gate-integrity path. The pin lives in the same repository as `ci.yml`; every edit to
     `.github/**` or `tests/arch/**` is, by project policy (the review ceremony's
     gate-integrity paths, not a GitHub-enforced review), a reviewed change.
-13. **WebAuthn login: an inactive user's passkey use advances the counter with no
-    audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
-    `sign_count`/`last_used_at` before its active-user check, and the inactive
-    branch returns without an `AuditWriter` call (`routes/auth.py:434-440`); the
-    request-end commit persists the counter. Low: the account is already inactive.
+13. ~~**WebAuthn login: an inactive user's passkey use leaves no audit row (C3 in
+    GHSA-46jj-823j-mjj9).**~~ — **CLOSED 2026-12.** `login_passkey_verify` still writes
+    `sign_count`/`last_used_at` before its active-user check; the inactive branch
+    (`routes/auth.py:434-453`) now also writes a `user.login_passkey_inactive` row (§11) when
+    the credential's owner exists, pinned by `tests/integration/test_login_passkey.py`. The
+    counter still advances for an inactive account (the request-end commit persists it).
+    Accepted: the assertion did verify, the account is already inactive, and the advance only
+    makes a resend of that assertion fail the counter check.
 14. **Attribution leave-one-out time grows with the square of a scenario's control count
     (#299, #301).** Leave-one-out has no control cap, there is no per-scenario cap
     on links (explicit plus inherited org-wide), and the evaluation budget (§10) counts
