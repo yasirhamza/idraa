@@ -362,16 +362,23 @@ class ScenarioLibraryRepo:
         self,
         override_id: uuid.UUID,
         version: int,
+        *,
+        organization_id: uuid.UUID,
     ) -> ScenarioLibraryOverride | None:
-        """Pin-resolution: exact (override_id, version) lookup.
+        """Pin-resolution: exact (override_id, version) lookup within one org.
 
         Override IS the row (not a row-set); the ``version`` field is the
-        override revision number on the row itself.
+        override revision number on the row itself. ``ScenarioLibraryOverride``
+        is org-scoped, so the lookup is bound to ``organization_id``: an
+        override owned by another organisation resolves to ``None``, the same
+        as a missing one (#292). Does NOT filter ``deleted_at``: a tombstoned
+        override must still resolve so a pinned scenario stays reproducible.
         """
         stmt = select(ScenarioLibraryOverride).where(
             and_(
                 ScenarioLibraryOverride.id == override_id,
                 ScenarioLibraryOverride.version == version,
+                ScenarioLibraryOverride.organization_id == organization_id,
             )
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
