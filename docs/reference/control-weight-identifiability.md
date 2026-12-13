@@ -74,13 +74,15 @@ are deployed and act together (§2.3: all controls depend on VMCs and DSCs).
 
 ### 4. The parameters co-vary
 
-The weights are not observed separately. A Prevention group affects both TEF
-and Vulnerability, and their product is what the loss-event count reflects;
-`prevention.tef` and `prevention.vuln` are only jointly constrained by that
-count. κ enters through every Loss Event Control's reliability at once. This
-is why the robustness ensemble draws same-function weights from **one**
-logit-space shock rather than independently: sampling them independently
-would understate the instability by partial cancellation.
+The weights are not observed separately. Prevention acts on both TEF
+(Avoidance, Deterrence) and Vulnerability (Resistance), and their product is
+what the loss-event count reflects; `prevention.tef` and `prevention.vuln` are
+only jointly constrained by that count. κ enters through every Loss Event
+Control's reliability at once. (The robustness ensemble draws the two magnitude
+weights from one logit-space shock; since register C4a it draws the two
+prevention weights independently, because each prevention function now moves one
+node through one weight. The joint constraint above is a statement about what
+the data can identify, not about how the ensemble samples.)
 
 ### 5. Population studies do not close the gap
 

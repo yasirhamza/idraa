@@ -28,7 +28,7 @@ product — a single product (e.g., CSPM) commonly spans multiple rows.
 
 | Behavior | FAIR-CAM function | Channel | Scoring |
 |---|---|---|---|
-| Hardens the **asset** — reduces its susceptibility or contact with threats | LEC Prevention (Avoidance / Resistance / Deterrence) | **direct** → routes to TEF or Vulnerability | **Scores standalone** (OR group; any one member contributes) |
+| Hardens the **asset** — reduces its susceptibility or contact with threats | LEC Prevention (Avoidance / Resistance / Deterrence) | **direct** → Avoidance and Deterrence route to TEF, Resistance to Vulnerability (register C4a) | **Scores standalone** (OR group; any one member contributes) |
 | Detects events — surfaces evidence of anomalous or illicit activity | LEC Detection (Visibility / Monitoring / Recognition) | LEC channel — **does NOT score standalone** | Scores only via det+resp AND-pair: **all 3 detection members** (strict AND) **+ ≥1 of {lec_resp_resilience, lec_resp_event_termination}** |
 | Contains / limits events — terminates activity or restores operations | LEC Response (EventTermination / Resilience) | LEC channel — **does NOT score standalone** | Scores only via det+resp AND-pair (all 3 det strict AND + ≥1 resp opeff member); **≥3 resp is structurally unsatisfiable** — only 2 non-currency opeff members exist |
 | Directly reduces realized losses (currency) | LEC Response (LossReduction) | LEC channel — **`lec_resp_loss_reduction` only** | **Scores standalone** (the single CURRENCY exception; see §5) |
@@ -71,17 +71,29 @@ GROUP_TYPE, GROUP_NODE_MAPPING, SUB_FUNCTION_UNITS). Columns:
 
 ### 2.1 LEC Prevention — direct channel
 
-Group: `lec_prevention` | Type: **OR** | Targets: `threat_event_frequency`, `vulnerability`
+Prevention is routed **per function** (register C4a). Two leaf groups carry the node
+targets; `lec_prevention` itself is a target-less OR composite of the two, kept so the
+composed prevention value `E_prev = OR(E_threat_event, E_resistance)` is still reported.
+
+Group: `lec_prevention_threat_event` | Type: **OR** | Targets: `threat_event_frequency` (weight 0.8)
+
+| Sub-function | UnitType | Scores standalone |
+|---|---|---|
+| `lec_prev_avoidance` | PROBABILITY | **Yes** |
+| `lec_prev_deterrence` | PROBABILITY | **Yes** |
+
+Group: `lec_prevention_resistance` | Type: **OR** (single member) | Targets: `vulnerability` (weight 0.9)
 
 | Sub-function | UnitType | Scores standalone |
 |---|---|---|
 | `lec_prev_resistance` | PROBABILITY | **Yes** |
-| `lec_prev_avoidance` | PROBABILITY | **Yes** |
-| `lec_prev_deterrence` | PROBABILITY | **Yes** |
 
-Avoidance removes contact (→ TEF). Resistance reduces the probability that
-contact results in a loss event (→ Vulnerability). Deterrence reduces the
-probability that a threat agent acts harmfully after contact (→ TEF branch).
+Avoidance removes contact (→ TEF, as Contact Frequency). Deterrence reduces the
+probability that a threat agent acts harmfully after contact (→ TEF, as Probability of
+Action). Resistance reduces the probability that contact results in a loss event
+(→ Vulnerability). Each function is applied once, on its own node, so a control
+with a single prevention function reduces one node only (a Deterrence-only control
+leaves the Vulnerability multiplier at exactly 1.0).
 
 Controls that defeat the same attempt overlap: see "Overlapping controls" at the end of §2.2.
 
@@ -198,15 +210,21 @@ opeff = 0.32):
 
 | Set | E_meta (hand) | E_meta (engine) | `entry_scores` | Δ v(S) in a run |
 |---|---|---|---|---|
-| 1 Identification + Implementation | 0.512 × 0.32 = 0.16384 | 0.16384 | False | +$38.0k |
-| 2 Identification + Implementation | (1 − 0.488²) × 0.32 = 0.24379392 | 0.24379392 | False | +$56.2k |
-| 2 Identification + Implementation + Treatment selection | (1 − 0.488²) × 0.32 = 0.24379392 (Treatment selection label-only) | 0.24379392 | False | +$56.2k |
+| 1 Identification + Implementation | 0.512 × 0.32 = 0.16384 | 0.16384 | False | +$25.8k |
+| 2 Identification + Implementation | (1 − 0.488²) × 0.32 = 0.24379392 | 0.24379392 | False | +$38.4k |
+| 2 Identification + Implementation + Treatment selection | (1 − 0.488²) × 0.32 = 0.24379392 (Treatment selection label-only) | 0.24379392 | False | +$38.4k |
 | 1 Identification + Treatment selection (no Implementation) | 0 (gate) | 0.0 | False | $0 |
 
 (Δ v(S) measured on the catalog's representative scenario, `_REPRESENTATIVE_RP` in
 `src/idraa/services/control_library_scoring.py`, with one co-present Resistance
-control at cap 0.5 / cov 1.0 / r0 0.5 and κ = 0.5.) Before #199 slice 1 the third
-row composed to 0.12482 (+$29.0k): the realised AND made a truthful Treatment
+control at cap 0.5 / cov 1.0 / r0 0.5 and κ = 0.5, base ALE 2 × 0.5 × 1.4M = $1.4M.
+Resistance reaches only the Vulnerability node, at weight 0.9, so each Δ is
+0.9 × (0.5 × 0.25 × E_meta) × $1.4M: 0.9 × 0.02048 × $1.4M for set 1 and
+0.9 × 0.03047424 × $1.4M for set 2.) Before the per-function routing (register C4a)
+Resistance was also credited on Threat Event Frequency and these rows read
++$38.0k, +$56.2k and +$56.2k. Before #199 slice 1 the third row composed to
+0.12482 (0.9 × 0.0156025 × $1.4M = +$19.7k under today's routing, not runnable;
++$29.0k under the old routing): the realised AND made a truthful Treatment
 selection claim lower `E_meta`, the riskflow#453 class. None of these sets scores
 standalone: `entry_scores` composes the entry alone at κ = 0 (§2.9). Curation
 consequence: author `vmc_corr_treatment_selection` where the product genuinely
@@ -736,8 +754,8 @@ sections, MITRE ATT&CK Cloud Matrix, and NIST SP 800-53 CA/CM control families:
 
 | Behavior | Sub-function | Group | Scores standalone |
 |---|---|---|---|
-| Removes public asset exposure (avoidance-dominant) | `lec_prev_avoidance` | lec_prevention (OR, direct) | **Yes** |
-| Enforces encryption / hardening / patching | `lec_prev_resistance` | lec_prevention (OR, direct) | **Yes** |
+| Removes public asset exposure (avoidance-dominant) | `lec_prev_avoidance` | lec_prevention_threat_event (OR, direct) | **Yes** |
+| Enforces encryption / hardening / patching | `lec_prev_resistance` | lec_prevention_resistance (OR, direct) | **Yes** |
 | Monitors other controls' configuration drift | `vmc_id_control_monitoring` | vmc_identification (OR, meta) | No (κ path only) |
 | Auto-remediates detected control drift | `vmc_corr_implementation` | vmc_correction (AND label, implementation-anchored, meta) | No (κ path only) |
 | Posture reporting → analyst situational awareness | `dsc_prev_sa_analysis` | dsc_prevention (max of present members, meta; not label-only) | No (κ path only) |

@@ -136,8 +136,9 @@ initial values, not a runtime dependency of the Monte Carlo path.
 The Scenario `vulnerability` distribution is the asset's **inherent**
 (control-naive) susceptibility — the probability a threat event becomes a loss
 event **before** crediting the org's own mitigating controls. The FAIR-CAM
-control layer then reduces it (the `LEC Prevention → vulnerability` node
-multiplier in `control_aware.py`, among others); `residual_risk` in the run
+control layer then reduces it (the Resistance → vulnerability node
+multiplier in `control_aware.py`, among others; Avoidance and Deterrence act on
+Threat Event Frequency, register C4a); `residual_risk` in the run
 output is what you read after controls apply. Eliciting `vulnerability`
 net-of-current-controls would double-count the control benefit (once baked into
 the elicited number, once via the control multiplier).

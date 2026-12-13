@@ -67,21 +67,31 @@ on σ**. Widening σ only makes verdicts more pessimistic (the safe direction).
 ## 2 — Co-variation: the distinct-canonical-parameter set
 
 The engine-applied `(group, node)` slots collapse to **four distinct node-weight
-parameters** (Slice 2 #439/D1 retired the VMC/DSC direct node targets, leaving
-`LEC_PREVENTION` + `LEC_RESPONSE` slots only); the fifth canonical parameter is
+parameters** (Slice 2 #439/D1 retired the VMC/DSC direct node targets, leaving the two
+prevention leaf groups `LEC_PREVENTION_THREAT_EVENT` and
+`LEC_PREVENTION_RESISTANCE` plus `LEC_RESPONSE`; `LEC_PREVENTION` itself is a
+target-less composite of the two leaves); the fifth canonical parameter is
 `meta.kappa`, the meta→reliability coupling gain, which is **not** a
 `(group, node)` slot at all. Each node-weight parameter is sampled once per draw
-and broadcast to all its slots. Within each FAIR-CAM function, the two or more
-weights **co-vary** (share ONE logit-space draw `Z`). Sampling them independently
-would understate instability (overstate apparent stability) via partial
-cancellation: two same-function weights moving in opposite directions partially
-cancel each other's contribution to the control's total reduction, narrowing the
-draw-to-draw band and making rank fluctuations appear smaller than they truly are.
+and broadcast to all its slots. Within a FAIR-CAM function whose weights drive
+the same control's reduction through two slots (Response: `magnitude.secondary`
+and `magnitude.primary`), the weights **co-vary** (share ONE logit-space draw
+`Z`). Sampling them independently would understate instability (overstate
+apparent stability) via partial cancellation: two same-function weights moving
+in opposite directions partially cancel each other's contribution to the
+control's total reduction, narrowing the draw-to-draw band and making rank
+fluctuations appear smaller than they truly are.
+
+Prevention no longer has such a pair. Since register C4a, Avoidance and
+Deterrence act on Threat Event Frequency only (`prevention.tef`) and Resistance on
+Vulnerability only (`prevention.vuln`), so each prevention function moves one
+node through one weight and the two prevention weights draw **independently**
+(owner ruling R3, 2026-12-12).
 
 | Canonical parameter | Canonical value | Slots driven |
 |---|---|---|
-| `prevention.tef` | 0.8 | `LEC_PREVENTION.threat_event_frequency` |
-| `prevention.vuln` | 0.9 | `LEC_PREVENTION.vulnerability` |
+| `prevention.tef` | 0.8 | `LEC_PREVENTION_THREAT_EVENT.threat_event_frequency` (Avoidance, Deterrence) |
+| `prevention.vuln` | 0.9 | `LEC_PREVENTION_RESISTANCE.vulnerability` (Resistance) |
 | `magnitude.secondary` | 0.5 | `LEC_RESPONSE.secondary_loss` |
 | `magnitude.primary` | 0.2 | `LEC_RESPONSE.primary_loss` |
 | `meta.kappa` | 0.5 (`KAPPA_META_RELIABILITY`) | none — coupling gain, not a node-weight slot; threaded as the second member of the `(node_mapping, kappa)` `EnsembleDraw` |
@@ -101,7 +111,7 @@ parameters.
 `r_eff = r0 + (1 − r0) · κ · E_meta` — half of composed meta strength converts
 to recovery of the `(1 − r0)` reliability headroom at the canonical 0.5. It has
 its **own correlation group** (`"meta"`), so it draws an independent `Z` from
-the prevention/magnitude weight groups. It is perturbed with the SAME
+the prevention and magnitude weight groups. It is perturbed with the SAME
 logit-sigma as the node-mapping weights — a convenience convention (reusing a
 routing-weight sigma for a coupling gain), not a calibrated choice; do NOT
 introduce per-param sigma (#419 discipline).
@@ -117,15 +127,41 @@ the two 0.3 literals ever diverge") is obsolete with the parameter.
 
 ### Within-function vs across-function independence (Meth-I4/N4)
 
-**Within** each FAIR-CAM function (prevention / magnitude / meta), the parameters
-share ONE logit-Z: they co-vary by construction. **Across** functions the five
-parameters are sampled independently (`meta.kappa` is a single-member group, so
-its independent `Z` is the whole story for kappa). This is a deliberate
-**band-widening simplification** — cross-function correlation is unknown, and
-independence is the conservative (honest) direction. The Meth-N11 caveat
-applies: independent sampling of the two `LEC_PREVENTION` weights can slightly
-narrow a prevention-dominated control's band via partial cancellation in one
-place — this is second-order and accepted.
+**Within** a function that drives one control's reduction through two weights
+(the magnitude pair), the parameters share ONE logit-Z: they **co-vary** by
+construction. **Across** functions the parameters are sampled independently
+(`meta.kappa` is a single-member group, so its independent `Z` is the whole story
+for kappa). Since register C4a the two prevention weights are separate groups
+(`"prevention_frequency": ["prevention.tef"]`, `"prevention_resistance":
+["prevention.vuln"]`), each with its own draw; `"magnitude"` and `"meta"` are
+unchanged.
+
+**Ensemble rationale (R3).** Each prevention *function* now moves one node
+through one weight, so the within-function tie (Meth-I5 of #419) no longer has a
+prevention pair to hold together. It still holds the two magnitude weights.
+Different functions are independent everywhere else in the ensemble. The trade:
+
+- Ranking a frequency-side control against a resistance-side control becomes more
+  cautious: the shared draw suppressed their rank flips.
+- The portfolio headline of a run with both sides depends on both weights. Its
+  p5–p95 band is narrower than under the tie, by up to about 40 % (toy check,
+  σ = 0.6, not the production ensemble: 35 % at effectiveness 0.9 on both sides,
+  near zero when one side is much weaker than the other). The same holds for a
+  control that carries both sides (10 of the 63 seed library entries on
+  2026-12-12) when it stands alone. The earlier statement that independence is
+  band-widening and conservative holds for rankings and for single-sided
+  controls; it does **not** hold for the headline of a run with both sides, and
+  the cancellation is not second-order there.
+- In a scenario with both sides, each prevention control's attributed value
+  (Shapley, if-removed) depends on both weights, because it is measured against
+  what the other controls leave. A single-sided control's band is wider than
+  under the tie, where the two weights partly cancelled; the band of a control
+  with both sides can be narrower or wider.
+
+The ensemble draws the prevention-resistance group from a child stream
+(`rng.spawn(1)`, which does not advance the parent), so for a control set with no
+prevention function the output is bit-identical to the output before the change;
+for a set with prevention functions the bands and flip rates change by design.
 
 ### LEC_RESPONSE vs Detection-Response pair (Arch-I5)
 
@@ -140,8 +176,9 @@ this invariant.
 ## 3 — Ensemble and rank-stability metrics
 
 K draws (default 256) per run. Each draw:
-1. Sample each of the five canonical parameters logit-normal (one Z per FAIR-CAM
-   function; kappa gets its own independent Z).
+1. Sample each of the five canonical parameters logit-normal (one Z per correlation
+   group: the two magnitude weights share one; each prevention weight and kappa
+   gets its own independent Z).
 2. Build the sampled `(node_mapping, kappa)` `EnsembleDraw` via
    `sample_ensemble_draw(rng)` — the live sampler (it replaced the pre-Slice-2
    weights-only `sample_node_mapping`, deleted by #439).
