@@ -12,11 +12,17 @@ The payload is seen in two forms:
   The shapes that fill the name are ``payload = {...}`` / ``payload: T = {...}`` /
   ``payload = dict(...)``, ``payload["email"] = ...``, ``payload |= {...}``,
   ``payload.update({...})`` / ``payload.update(email=...)`` and
-  ``payload.setdefault("email", ...)``.
+  ``payload.setdefault("email", ...)``. A bare name in place of the literal
+  (``payload = base``, ``payload.update(base)``, ``payload |= base``) is followed to the dict
+  it names when that dict is built in the same scope.
+
+A value passes when ``redact_email`` (or any name containing "redact") appears anywhere inside
+it, so a value that mixes a redacted and a raw address is accepted.
 
 Residual (``docs/security/threat-model.md`` section 11): a dict built in another function,
 received as a parameter, or passed through a helper (``changes=build(user)``) is not seen;
-neither is a key that is not a string literal, nor a ``**`` unpack.
+neither is a value that mixes a redacted and a raw address, a key that is not a string
+literal, nor a ``**`` unpack.
 """
 
 from __future__ import annotations
@@ -75,8 +81,24 @@ def _is_name(node: ast.AST, name: str) -> bool:
     return isinstance(node, ast.Name) and node.id == name
 
 
-def _built_entries(scope: ast.AST, name: str) -> tuple[bool, _Entries]:
+def _value_entries(scope: ast.AST, node: ast.expr, seen: frozenset[str]) -> _Entries:
+    """Entries a value contributes: a literal's own, or those of a name built in ``scope``.
+
+    A bare name stands for another dict built in the same scope (``payload = base``,
+    ``payload.update(base)``, ``payload |= base``); ``seen`` stops a cycle (``a = b; b = a``).
+    """
+    if isinstance(node, ast.Name):
+        if node.id in seen:
+            return []
+        return _built_entries(scope, node.id, seen)[1]
+    return _literal_entries(node)
+
+
+def _built_entries(
+    scope: ast.AST, name: str, seen: frozenset[str] = frozenset()
+) -> tuple[bool, _Entries]:
     """Entries put into ``name`` anywhere in ``scope``; first item says whether it is assigned."""
+    seen = seen | {name}
     bound = False
     out: _Entries = []
     for node in ast.walk(scope):
@@ -84,7 +106,7 @@ def _built_entries(scope: ast.AST, name: str) -> tuple[bool, _Entries]:
             for target in node.targets:
                 if _is_name(target, name):
                     bound = True
-                    out.extend(_literal_entries(node.value))
+                    out.extend(_value_entries(scope, node.value, seen))
                 elif isinstance(target, ast.Subscript) and _is_name(target.value, name):
                     key = _str_const(target.slice)
                     if key is not None:
@@ -92,10 +114,10 @@ def _built_entries(scope: ast.AST, name: str) -> tuple[bool, _Entries]:
         elif isinstance(node, ast.AnnAssign) and _is_name(node.target, name):
             bound = True
             if node.value is not None:
-                out.extend(_literal_entries(node.value))
+                out.extend(_value_entries(scope, node.value, seen))
         elif isinstance(node, ast.AugAssign) and _is_name(node.target, name):
             if isinstance(node.op, ast.BitOr):
-                out.extend(_literal_entries(node.value))
+                out.extend(_value_entries(scope, node.value, seen))
         elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -103,7 +125,7 @@ def _built_entries(scope: ast.AST, name: str) -> tuple[bool, _Entries]:
         ):
             if node.func.attr == "update":
                 for arg in node.args:
-                    out.extend(_literal_entries(arg))
+                    out.extend(_value_entries(scope, arg, seen))
                 out.extend((kw.arg, kw.value) for kw in node.keywords if kw.arg is not None)
             elif node.func.attr == "setdefault" and len(node.args) == 2:
                 setdefault_key = _str_const(node.args[0])
@@ -207,6 +229,14 @@ def _src(body: str, arg: str) -> str:
             'payload = {"email": redact_email(user.email)}\npayload["email2"] = user.email',
             "payload",
         ),
+        # a bare name in place of the literal is followed to the dict it names
+        ('base = {"email": user.email}\npayload = base', "payload"),
+        ('base = {"email": user.email}\npayload: dict[str, object] = base', "payload"),
+        ('base = {"email": user.email}\nmid = base\npayload = mid', "payload"),
+        ('base = {"email": user.email}\npayload = {}\npayload.update(base)', "payload"),
+        ('base = {"email": user.email}\npayload = {"role": "x"}\npayload |= base', "payload"),
+        ('base = {}\nbase["email"] = user.email\npayload = base', "payload"),
+        ("base = {}\nbase.update(email=user.email)\npayload = {}\npayload.update(base)", "payload"),
     ],
 )
 def test_raw_email_shapes_are_flagged(body: str, arg: str) -> None:
@@ -237,6 +267,14 @@ def test_raw_email_shapes_are_flagged(body: str, arg: str) -> None:
         ('payload = {"role": user.role}', "payload"),
         # a name never assigned in this function (a parameter) is out of reach, not flagged
         ("pass", "unknown_payload"),
+        ("payload = base", "payload"),
+        ("payload = {}\npayload.update(base)", "payload"),
+        # followed aliases that carry a redacted or email-free dict
+        ('base = {"email": redact_email(user.email)}\npayload = base', "payload"),
+        ('base = {"role": user.role}\npayload = {}\npayload.update(base)', "payload"),
+        ('base = {"role": user.role}\npayload = {}\npayload |= base', "payload"),
+        # a name cycle ends instead of recursing without bound
+        ("a = b\nb = a\npayload = a", "payload"),
     ],
 )
 def test_redacted_or_email_free_payloads_pass(body: str, arg: str) -> None:

@@ -670,11 +670,17 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   CSRF context-var patch that defensively also covers `from_string` *in case
   it's ever called* — it documents an environment capability, not a used
   one. Since 2026-12 the sweep is kept by `tests/arch/test_no_template_from_string.py`, an AST
-  walk over `src/idraa` and the non-test `fair_cam` tree that fails on any `from_string`
-  attribute or name, any `render_template_string`, and any call to a `Template` imported from
-  `jinja2`; its allowlist is pinned empty, and mutation tests over synthetic sources show each
-  shape flagged while a comment, a string and `string.Template` are not. Residual: a dynamic
-  lookup (`getattr(env, "from_string")`, `env.template_class(source)`) is not seen. 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
+  walk over `src/idraa` and the non-test `fair_cam` tree that fails on any `from_string`,
+  `from_code` or `compile_expression` attribute, a `from_string` or `render_template_string`
+  name, any reference (called, aliased by assignment, or held in a container) to `Template` or
+  `NativeTemplate` imported from `jinja2` (a type annotation alone is not flagged, and a local
+  name bound to a jinja2 module, `j = jinja2`, is followed), and any `from jinja2 ... import *`;
+  its allowlist is pinned empty, and mutation tests over synthetic sources show each shape
+  flagged while a comment, a string and `string.Template` are not. **Residual, what the walk
+  does not see:** a dynamic lookup such as `getattr(env, "from_string")`;
+  `env.template_class(source)` (the application reads `templates.env.template_class` to patch
+  `render`, so that attribute is not flagged); and template source reaching a loader (a
+  `DictLoader` or `FunctionLoader` fed request-derived text, then `get_template`). 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
   (`routes/scenarios.py:2412-2414`, consumed at `routes/scenarios.py:2592`) indexes a **fixed
   6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2404`), and
   two more pick one of two literals by a flag (`routes/scenarios.py:3039-3041`, `routes/help.py:134`);
@@ -691,9 +697,11 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   `Environment.from_string()` / `jinja2.Template()` /
   `render_template_string()` with any request-derived string (a "custom
   report template" or "custom email template" feature would be the natural
-  way to reintroduce this class). The plain shapes now fail
-  `tests/arch/test_no_template_from_string.py`; a legitimate use would have to be named in its
-  pinned-empty allowlist, which review sees. The security-auditor persona
+  way to reintroduce this class). The static shapes listed above now
+  fail `tests/arch/test_no_template_from_string.py`; a legitimate use would have to be named in
+  its pinned-empty allowlist, which review sees. The residual shapes (a dynamic lookup, a call
+  of `env.template_class`, request-derived text handed to a template loader) are for the
+  reviewer. The security-auditor persona
   (`CLAUDE.md` → Review ceremony) checks new templating code against this
   invariant explicitly.
 
@@ -979,8 +987,11 @@ fixed in 2026-09 (advisory C4) and an AST guard,
 `tests/unit/test_audit_email_never_raw.py`, now fails on any email-keyed
 `changes=` payload not passed through `redact_email`, whether a literal at the call or a bare
 name built in the same function (an assignment, `name[...] = ...`, `name.update(...)`,
-`dict(...)`) — a tripwire: it does not see a dict built in another function, received as
-a parameter or passed through a helper). **Accepted residual:**
+`dict(...)`; a bare name in place of the literal, `payload = base`, `payload.update(base)`,
+`payload |= base`, is followed to the dict it names in the same function) — a tripwire. It
+does not see a dict built in another function, received as a parameter or passed through a
+helper, and it accepts a value when `redact_email` (or any name containing "redact") appears
+anywhere inside it, so a value that mixes a redacted and a raw address passes). **Accepted residual:**
 user-create rows written BEFORE the C4 fix still hold the raw email — including
 for users since hard-deleted, whose own `user.delete` row is redacted, so the
 old create row is then the only place the address survives. They are not
@@ -1040,7 +1051,12 @@ needs a valid assertion from the deactivated user's own authenticator (random su
 verification first) and yields at most one row per challenge, because the challenge is claimed and
 the counter persisted before the branch: a resend of the same assertion fails the counter check or
 the claim. The per-source login throttle also counts the attempt when a client-IP trust strategy
-is configured.
+is configured. **No per-account ceiling:** the bound is one row per consumed challenge, and,
+unlike the failed-password-login rows (`_FAILED_LOGIN_AUDIT_CAP`, above), nothing caps these
+rows per account. Where a source throttle applies it limits the rate per source, not the total;
+where none applies (no client-IP trust strategy configured, or `auth_ip_max_failed_logins` of
+0) only the number of assertions the owner's authenticator will sign does. Each row still needs
+a valid assertion from the account owner's own authenticator.
 
 **New action (B6, 2026-08-15): `user.recovery_code_claim_lost`.** Written by
 `verify_totp_or_recovery` (`services/second_factor.py:159-172`) when a submitted
@@ -1228,7 +1244,8 @@ watching:
     the credential's owner exists, pinned by `tests/integration/test_login_passkey.py`. The
     counter still advances for an inactive account (the request-end commit persists it).
     Accepted: the assertion did verify, the account is already inactive, and the advance only
-    makes a resend of that assertion fail the counter check.
+    makes a resend of that assertion fail the counter check. The new rows are bounded one per
+    consumed challenge, with no per-account ceiling (§11).
 14. **Attribution leave-one-out time grows with the square of a scenario's control count
     (#299, #301).** Leave-one-out has no control cap, there is no per-scenario cap
     on links (explicit plus inherited org-wide), and the evaluation budget (§10) counts

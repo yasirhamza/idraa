@@ -230,6 +230,15 @@ def test_the_users_export_is_exempt_because_it_is_admin_step_up() -> None:
     assert _step_up_categories(route) == {StepUpCategory.ADMIN}
 
 
+def test_the_template_and_sample_exemptions_are_admin_only() -> None:
+    """Their reason strings say "ADMIN-only": pin that the role gate really is ADMIN."""
+    looking = _export_looking_get_routes()
+    keys = [key for key, reason in _EXPORT_LOOKING_EXEMPT.items() if "ADMIN-only" in reason]
+    assert len(keys) == 4
+    for key in keys:
+        assert _role_allowlist(looking[key]) == (UserRole.ADMIN,), key
+
+
 def _synthetic_routes() -> list[Any]:
     router = APIRouter()
 
