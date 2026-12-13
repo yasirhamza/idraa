@@ -1167,12 +1167,17 @@ watching:
     and, since 2026-10-23 (#158), `dast`. It now also fails on `skipped`
     (`.github/workflows/ci.yml:216-218`), and keeps `if: always()` so a failed need cannot
     skip it. `tests/arch/test_ci_runtime_smoke_wiring.py` (run in the `gate` job) pins that
-    condition and that no needed job carries a job-level `if:` or `continue-on-error`, a
-    step-level `continue-on-error` or `if:`, or a `run:` containing `|| true`, `|| :`,
-    `|| exit 0` or `set +e`. Residual: the `run:` check is a list of known shapes, not a
-    proof (a command that swallows its exit code another way is not matched), and the pin
-    lives in the same repository as `ci.yml`, so a PR that edits both is a reviewed
-    gate-integrity change.
+    condition (one bare `exit 1` step carries it) and that no needed job can report success
+    without running its check: no job-level `if:` or `continue-on-error`, no step-level
+    `continue-on-error` or `if:`, no `IDRAA_GATE_SKIP_*` or `PYTEST_ADDOPTS` in a workflow,
+    no `shell:` override or `defaults.run.shell`, no reusable-workflow job or local or
+    container action standing in for steps the rules cannot see (SHA-pinning of the remote
+    actions is zizmor's, in `sast`), no `||` and no `set +e` / `set +o errexit` in a `run:`,
+    and exactly one job named `ci-success` across the workflows. Residual: the `run:` check
+    matches shell shapes, not exit status, so a command that masks its own status inside a
+    script or tool a step invokes is not matched (changing those scripts is its own reviewed
+    gate-integrity change), and the pin lives in the same repository as `ci.yml`, so a PR
+    that edits both is a reviewed gate-integrity change.
 13. **WebAuthn login: an inactive user's passkey use advances the counter with no
     audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
     `sign_count`/`last_used_at` before its active-user check, and the inactive
