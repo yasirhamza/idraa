@@ -184,7 +184,7 @@
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/users.py", "line": 510, "pattern": "\"/users/{user_id}/reset-mfa\", dependencies=[Depends(require_step_up(StepUpCategory.ADMIN))]", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/users.py", "line": 512, "pattern": "async def reset_mfa_post(", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/routes/users.py", "line": 557, "pattern": "\"/users/{user_id}/unlock\", dependencies=[Depends(require_step_up(StepUpCategory.ADMIN))]", "regex": false},
-  {"doc": "docs/security/threat-model.md", "file": "src/idraa/schemas/wizard_step3.py", "line": 52, "pattern": "def _validate_cap(rows: list[SMEEstimateRow]) -> None:", "regex": false},
+  {"doc": "docs/security/threat-model.md", "file": "src/idraa/schemas/wizard_step3.py", "line": 58, "pattern": "def _validate_cap(rows: list[SMEEstimateRow]) -> None:", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/audit.py", "line": 95, "pattern": "def redact_email(email: str | None) -> str | None:", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/audit.py", "line": 119, "pattern": "def bucket_amount(amount: float) -> str:", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/audit.py", "line": 140, "pattern": "class AuditWriter:", "regex": false},
