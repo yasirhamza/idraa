@@ -22,8 +22,10 @@
         Download a starting point — the JSON template contains one
         fully-populated example entry that round-trips through this importer.
       </p>
+      {# hx-boost="false": file downloads opt out of the global <body hx-boost="true">,
+         else HTMX swaps the attachment body into the page instead of downloading it (#310). #}
       <div class="flex gap-2 flex-wrap">
-        <a href="/library/import/template.json" class="btn btn-sm btn-outline">
+        <a href="/library/import/template.json" hx-boost="false" class="btn btn-sm btn-outline">
           Download JSON template
         </a>
       </div>
