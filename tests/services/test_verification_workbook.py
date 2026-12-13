@@ -219,22 +219,24 @@ from idraa.services.verification_workbook import composed_node_multipliers  # no
 _CANON_KEYS = {"threat_event_frequency", "vulnerability", "primary_loss", "secondary_loss"}
 
 # Controls whose sub_functions span DISTINCT composition groups so the
-# composition is non-trivial AND every one of the five engine keys lands
-# non-tautologically (T6 methodology NICE — magnitude + currency branches were
-# previously left at identity, making 3 of the 5 assertions 1.0==1.0 / 0.0==0.0):
+# composition is non-trivial. Of the five engine keys, three land off identity
+# (threat_event_frequency, vulnerability, currency_subtractor_total); primary_loss
+# and secondary_loss stay at exactly 1.0 (see c3 below):
 #   c1: prevention is routed per function (register C4a), so c1 carries BOTH sides:
 #       lec_prev_avoidance (LEC_PREVENTION_THREAT_EVENT, OR) -> threat_event_frequency
 #       and lec_prev_resistance (LEC_PREVENTION_RESISTANCE, OR) -> vulnerability; an
 #       Avoidance-only c1 would leave the vulnerability check at 1.0 == 1.0.
 #       + lec_det_visibility (LEC_DETECTION, AND).
 #   c2: dsc_prev_communication (DSC_PREVENTION, AND) — single member of a 9-member
-#       AND group, so that group's effectiveness is 0 (an absent AND member is 0.0)
-#       and it does NOT move magnitude on its own.
-#   c3 (NEW): the DSC Identification∧Correction AND-pair is the magnitude driver.
-#       DSC_IDENTIFICATION_CORRECTION_PAIR has BOTH its members (dsc_id_misaligned +
-#       dsc_corr_misaligned, both PROBABILITY) present, so the AND group composes to
-#       a non-zero effectiveness and GROUP_NODE_MAPPING routes it to the magnitude
-#       targets (secondary_loss w=0.5, primary_loss w=0.2) -> both land off 1.0.
+#       AND group, so that group's effectiveness is 0 (an absent AND member is 0.0).
+#       DSC_PREVENTION has no node target, so it moves no node key on its own.
+#   c3: the DSC Identification∧Correction AND-pair (dsc_id_misaligned +
+#       dsc_corr_misaligned, both PROBABILITY) has NO node targets either:
+#       GROUP_NODE_MAPPING for DSC_IDENTIFICATION_CORRECTION_PAIR is empty (the direct
+#       magnitude targets were retired in Slice 2, #439; DSC acts only through the
+#       reliability coupling). So primary_loss and secondary_loss are 1.0 == 1.0 in this
+#       fixture, verified by running the engine chain (compose_groups ->
+#       _group_comp_to_node_multipliers): they are identity with or without c3.
 #       dsc_corr_misaligned is DERIVED (#268, FAIR-CAM §5.3 p.50): a 5th tuple element
 #       names the same-control source sub-function it is linked to; its stored scalars
 #       are inert sentinels, and the engine side builds it with fair_cam's
@@ -255,7 +257,7 @@ _TWO_CONTROL_INPUTS = [
     (
         "c3",
         [
-            # Complete DSC ID+Correction AND-pair -> primary_loss + secondary_loss.
+            # Complete DSC ID+Correction AND-pair (no node targets; see the block above).
             ("dsc_id_misaligned", 0.7, 1.0, 0.9),
             ("vmc_corr_implementation", 30.0, 1.0, 0.95),
             ("dsc_corr_misaligned", None, 0.0, 0.0, "vmc_corr_implementation"),

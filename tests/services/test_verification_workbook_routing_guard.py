@@ -19,6 +19,7 @@ from openpyxl.worksheet.formula import ArrayFormula
 
 from idraa.services.verification_workbook import (
     _FAIL_LOUD_TEXT,
+    _LEGACY_OR_DRIFT_CAUSE,
     _PREDATES_ROUTING_TEXT,
     _residual_reconstructible,
     build_aggregate_let_workbook,
@@ -209,10 +210,16 @@ def test_aggregate_workbook_old_run() -> None:
     agg = _sheet_strings(out, "Aggregate")
     anchors = [f for f in _formula_cells(out, "Aggregate") if "LET(" in f]
     assert len(anchors) == 2  # the first two recompose; the third has no block
-    assert any(s == _PREDATES_ROUTING_TEXT for s in agg)  # marker row
-    # summary-list entry for the third scenario carries the reason
-    assert any(s == _PREDATES_ROUTING_TEXT for s in agg)
-    assert sum(1 for s in agg if _PREDATES_ROUTING_TEXT in s) >= 2
+    # Both cells hold exactly the reason text, so pin them by row: the summary-list entry
+    # sits in the row of the excluded scenario (its name in column A, reason in column D);
+    # the marker row is a row whose only filled cell is the text itself.
+    ws = openpyxl.load_workbook(io.BytesIO(out), data_only=False)["Aggregate"]
+    rows = [[c.value for c in r] for r in ws.iter_rows()]
+    third = [r for r in rows if r[0] == "Non-recon C"]
+    assert len(third) == 1 and third[0][3] == _PREDATES_ROUTING_TEXT
+    marker = [r for r in rows if r[0] == _PREDATES_ROUTING_TEXT]
+    assert len(marker) == 1 and all(v is None for v in marker[0][1:])
+    assert sum(1 for s in agg if _PREDATES_ROUTING_TEXT in s) == 2
 
     doc = " ".join(_sheet_strings(out, "Documentation"))
     assert _PREDATES_ROUTING_TEXT in doc
@@ -257,6 +264,32 @@ def test_aggregate_marker_rows_one_per_cause() -> None:
     assert "DEGRADED" in doc
     assert _PREDATES_ROUTING_TEXT in doc
     assert "legacy/non-V3 snapshot, unit-table drift or non-scalable input" in doc
+
+
+def test_aggregate_unit_table_drift_cause_is_distinct_from_routing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # s1 is excluded because the unit table drifted (a non-prevention control, so only
+    # drift can explain it); s2 carries a prevention control on a run that predates routing.
+    mutated = dict(fc_sf.SUB_FUNCTION_UNITS)
+    mutated[fc_sf.FairCamSubFunction("dsc_prev_communication")] = fc_sf.UnitType.ELAPSED_TIME
+    monkeypatch.setattr(fc_sf, "SUB_FUNCTION_UNITS", mutated)
+    run, _ = _make_aggregate_let_run(include_nonrecon=False)
+    run.simulation_results.pop("composition_provenance", None)
+    run.controls_snapshot = [
+        _v3_control("cD", [_v3_assignment("dsc_prev_communication", "probability")]),
+        _v3_control("cP", [_v3_assignment("lec_prev_resistance", "probability")]),
+    ]
+    run.aggregate_control_ids_per_scenario = {"s1": ["cD"], "s2": ["cP"], "s3": []}
+    out = build_aggregate_let_workbook(run, _make_org())
+    agg = _sheet_strings(out, "Aggregate")
+    # one marker row per cause
+    assert sum(1 for s in agg if s == _PREDATES_ROUTING_TEXT) == 2  # list entry + marker
+    assert sum(1 for s in agg if s == _FAIL_LOUD_TEXT) == 1
+    doc = " ".join(_sheet_strings(out, "Documentation"))
+    assert "DEGRADED" in doc
+    assert _PREDATES_ROUTING_TEXT in doc
+    assert _LEGACY_OR_DRIFT_CAUSE in doc  # the drift cause keeps its existing wording
 
 
 def test_formula_build_failure_keeps_the_fail_loud_text() -> None:
