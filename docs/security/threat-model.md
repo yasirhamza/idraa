@@ -1184,7 +1184,8 @@ watching:
     does the test pin what each needed job's check command is (only the runtime-smoke
     command is pinned), so replacing a check outright is an ordinary content edit to a
     gate-integrity path. The pin lives in the same repository as `ci.yml`; every edit to
-    `.github/**` or `tests/arch/**` is a reviewed gate-integrity change.
+    `.github/**` or `tests/arch/**` is, by project policy (the review ceremony's
+    gate-integrity paths, not a GitHub-enforced review), a reviewed change.
 13. **WebAuthn login: an inactive user's passkey use advances the counter with no
     audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
     `sign_count`/`last_used_at` before its active-user check, and the inactive
