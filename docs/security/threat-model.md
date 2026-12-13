@@ -539,7 +539,9 @@ docstring).
   return or condition, a chained call, tuple unpacking, a `... or default` value) keeps the
   original permissive search, where any `organization_id` Compare anywhere in the function
   clears it; (3) the binding is a name match, not flow analysis: a Compare on `x` after a
-  later rebinding of `x` also clears the earlier lookup of `x`. Additionally, the checker parses only the
+  later rebinding of `x` also clears the earlier lookup of `x`, a Compare on a same-named variable
+  inside a nested function, lambda or comprehension also clears it, and any comparison on
+  `x.organization_id` counts (including `is None`), not only one against the caller's organisation. Additionally, the checker parses only the
   `<expr>.get(Model, id)` shape on a bare model name: a `select(Model).where(Model.id == x)`
   with no org predicate (the dead method above; `services/reports.py:1709-1735`'s legacy
   fallback), an aliased or attribute-qualified model, and the two org-child tables in
@@ -559,8 +561,8 @@ docstring).
   `organization_id` column — P1 ships a single canonical, shared catalog
   (`source` is always `"seed"`), mirroring `ScenarioLibraryEntry`. It is
   listed in `NON_ORG_COLUMN_MODELS`
-  (`scripts/lint_org_scoped_lookups.py:119`), and the list's own header
-  comment (`scripts/lint_org_scoped_lookups.py:106`) is a standing tripwire: "P2's org-authored threat-community
+  (`scripts/lint_org_scoped_lookups.py:122`), and the list's own header
+  comment (`scripts/lint_org_scoped_lookups.py:109`) is a standing tripwire: "P2's org-authored threat-community
   table MUST go in `ORG_SCOPED_MODELS`" — P2 (spec §9) adds a *separate*,
   org-scoped table for org-authored communities, it does not add an
   `organization_id` column to this canonical one. `ORG_SCOPED_MODELS` and

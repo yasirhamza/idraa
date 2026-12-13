@@ -39,8 +39,11 @@ on ``x.organization_id`` positioned after the assignment clears it even if a
 later rebinding of ``x`` replaced the row first (``x = get(A); x = get(B);
 check x`` clears both lookups); a Compare that is not directly on ``x`` (e.g.
 ``x.owner.organization_id``, or a check on a derived value) does not clear it;
-and a row made safe transitively by a check on a DIFFERENT variable needs an
-explicit opt-out with the reason.
+a Compare on a same-named variable inside a nested function, lambda or
+comprehension also clears it (the walk covers the whole function body); any
+comparison on ``x.organization_id`` counts, including ``is None``, not only a
+comparison with the caller's organisation; and a row made safe transitively by
+a check on a DIFFERENT variable needs an explicit opt-out with the reason.
 
 Opt-out: ``# org-scope: ok — <reason>`` on the same line as the flagged
 call. Reason text is required (non-empty after the em-dash).
