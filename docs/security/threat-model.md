@@ -450,8 +450,13 @@ docstring).
   read-only reader takes away. `GET /users/export.csv` is ADMIN-gated and under ADMIN step-up,
   not EXPORTS. `tests/unit/test_export_role_gate.py` walks the live route table and fails if an
   EXPORTS-gated route admits a role outside the pair without being on its one-entry exemption
-  list, so a new export cannot ship open to every role unnoticed; a route that exports without
-  EXPORTS step-up is outside what it sees. Templates hide the export buttons with
+  list, so a new export cannot ship open to every role unnoticed. A second walk in the same file
+  takes every GET route whose path ends in `.csv`, `.json`, `.xlsx`, `.gz`, `.zip` or `.pdf`, or
+  contains `/export`, and fails unless it carries EXPORTS step-up or is one of five pinned
+  exemptions with a reason (the `GET /users/export.csv` ADMIN-step-up export and four static,
+  ADMIN-only import templates and samples); mutation tests over a synthetic router pin each
+  suffix, the `/export` form and the ADMIN-is-not-EXPORTS case. The residual is a route that
+  exports under a path the pattern does not match and carries no EXPORTS step-up. Templates hide the export buttons with
   `can_export()`, a display convenience only. That includes the per-chart "Download data"
   button, which no route serves: `static/js/charts.js` builds that CSV in the browser from
   the points embedded in the page, so hiding it removes the button, not the data. A read-only
