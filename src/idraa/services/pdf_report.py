@@ -1792,8 +1792,22 @@ def _draw_controls_economics_page(data: RunReportData, styles: Any) -> list[Any]
             _disc = CONTROL_WEIGHT_PROVENANCE_DISCLAIMER_WITH_IF_REMOVED + (
                 " " + MEAN_BASIS_PAIRING_NOTE if _wr_basis == "mean" else ""
             )
+            # Web parity (#329): on the insufficient-budget fallback the ranges above are
+            # the lowest and highest of three deterministic evaluations, not a
+            # percentile band, so the legend says so (same sentence as the web caveat).
+            # Imported here, not at module top: the threat model cites lines of this
+            # file by number and a top-level import would shift them.
+            from idraa.services.run_caveats import (
+                INSUFFICIENT_BUDGET_STATE,
+                RANGE_SENTENCE_THREE_EVALUATIONS,
+            )
+
+            if wr.get("state") == INSUFFICIENT_BUDGET_STATE:
+                _disc += RANGE_SENTENCE_THREE_EVALUATIONS
             flowables.append(Paragraph(rl_escape(_disc), note_style))
-        elif wr.get("state") in ("insufficient_budget", "not_assessed"):
+        # Not an ``elif``: the fallback writes per-control rows too, and the skipped
+        # stability check must be stated beside them, not only when the table is empty.
+        if wr.get("state") in ("insufficient_budget", "not_assessed"):
             _kv = wr.get("draws_used")
             _k = (
                 int(_kv) if isinstance(_kv, (int, float)) else "n/a"
