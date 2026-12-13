@@ -12,14 +12,38 @@ for the single riskiest shape found during the threat-model sweep: a bare
 ``<expr>.get(Model, id)`` call on a model with no organization_id guard
 anywhere in its enclosing function.
 
-Two ways a call clears the check, searched anywhere in the enclosing
-function body (order-independent — a check before OR after the call, or in
-an early-return guard, all count):
+Two ways a call clears the check, both searched in the enclosing function:
 - An inline ``Compare`` touching an ``.organization_id`` attribute (the
-  ``if x.organization_id != org.id: raise ...`` shape).
+  ``if x.organization_id != org.id: raise ...`` shape). The Compare is BOUND
+  to the looked-up row when the call's result is assigned to a simple name:
+  ``x = await db.get(Model, id)`` (also unawaited, annotated, or the walrus
+  ``(x := await db.get(Model, id))``) is cleared only by a Compare in the same
+  function with ``x.organization_id`` as an operand (either side, any
+  comparison operator) positioned AFTER that assignment. A Compare on a
+  different name's ``organization_id`` does not clear it, so the
+  parent-fetch-then-child-fetch handler (``control = db.get(Control, a)``
+  checked, then ``run = db.get(RiskAnalysisRun, b)`` never checked) is flagged
+  (#151). When no simple binding exists (inline use in a return/condition, a
+  chained call, tuple unpacking, a ``... or default`` value, a non-name target)
+  the original permissive search stands: any ``organization_id`` Compare
+  anywhere in the function, before or after the call, clears it.
 - A call to a helper whose name contains ``for_org`` (the delegated-safety
   shape: ``RunRepo(db).get_for_org_or_raise(org_id, id)`` resolves ownership
-  before an exempt bare fetch — services/runs.py's documented pattern).
+  before an exempt bare fetch — services/runs.py's documented pattern). This
+  stays a function-wide NAME heuristic, bound to nothing: a decoy-named helper
+  that checks nothing clears every lookup in the function (a known, separately
+  tracked gap).
+
+Known limits of the binding (it is a name match, not flow analysis): a Compare
+on ``x.organization_id`` positioned after the assignment clears it even if a
+later rebinding of ``x`` replaced the row first (``x = get(A); x = get(B);
+check x`` clears both lookups); a Compare that is not directly on ``x`` (e.g.
+``x.owner.organization_id``, or a check on a derived value) does not clear it;
+a Compare on a same-named variable inside a nested function, lambda or
+comprehension also clears it (the walk covers the whole function body); any
+comparison on ``x.organization_id`` counts, including ``is None``, not only a
+comparison with the caller's organisation; and a row made safe transitively by
+a check on a DIFFERENT variable needs an explicit opt-out with the reason.
 
 Opt-out: ``# org-scope: ok — <reason>`` on the same line as the flagged
 call. Reason text is required (non-empty after the em-dash).
@@ -42,7 +66,7 @@ Usage:
 
 Exit code: 0 on no violations; 1 on any violation. Each violation prints a
 single-line message ``<file>:<line>: <call> has no organization_id check in
-this function — IDOR risk...``.
+this function — IDOR risk...`` (naming the bound variable when there is one).
 """
 
 from __future__ import annotations
@@ -155,6 +179,64 @@ def _mentions_organization_id_check(node: ast.AST) -> bool:
     return any(isinstance(o, ast.Attribute) and o.attr == "organization_id" for o in operands)
 
 
+class _Binding:
+    """A flagged lookup whose result is assigned to a simple name (``x = db.get(...)``)."""
+
+    __slots__ = ("end", "name")
+
+    def __init__(self, name: str, end: tuple[int, int]) -> None:
+        self.name = name
+        # (end_lineno, end_col_offset) of the assignment; a check must start at or after it.
+        self.end = end
+
+
+def _binding_of(node: ast.AST) -> tuple[ast.Call, _Binding] | None:
+    """``(call, binding)`` if ``node`` binds a flagged lookup's result to one simple name.
+
+    Covers ``x = [await] db.get(M, id)``, ``x: T = [await] db.get(M, id)`` and the walrus
+    ``(x := [await] db.get(M, id))``. Anything else — several targets, tuple/attribute/
+    subscript targets, the call nested in a larger expression — has no simple binding and
+    falls back to the whole-function search.
+    """
+    target: ast.expr
+    value: ast.expr | None
+    if isinstance(node, ast.Assign):
+        if len(node.targets) != 1:
+            return None
+        target, value = node.targets[0], node.value
+    elif isinstance(node, ast.AnnAssign | ast.NamedExpr):
+        target, value = node.target, node.value
+    else:
+        return None
+    if value is None or not isinstance(target, ast.Name):
+        return None
+    if isinstance(value, ast.Await):
+        value = value.value
+    if _is_flagged_get_call(value) is None or not isinstance(value, ast.Call):
+        return None
+    end_line, end_col = getattr(node, "end_lineno", None), getattr(node, "end_col_offset", None)
+    if end_line is None or end_col is None:
+        return None
+    return value, _Binding(target.id, (end_line, end_col))
+
+
+def _checks_bound_row(node: ast.AST, binding: _Binding) -> bool:
+    """True if ``node`` is a Compare with ``<name>.organization_id`` as an operand,
+    starting at or after the assignment that bound ``name``."""
+    if not isinstance(node, ast.Compare):
+        return False
+    if (node.lineno, node.col_offset) < binding.end:
+        return False
+    operands = [node.left, *node.comparators]
+    return any(
+        isinstance(o, ast.Attribute)
+        and o.attr == "organization_id"
+        and isinstance(o.value, ast.Name)
+        and o.value.id == binding.name
+        for o in operands
+    )
+
+
 def _mentions_for_org_helper_call(node: ast.AST) -> bool:
     """True if ``node`` calls a helper whose name contains 'for_org' (delegated safety)."""
     if not isinstance(node, ast.Call):
@@ -166,20 +248,32 @@ def _mentions_for_org_helper_call(node: ast.AST) -> bool:
     return name is not None and "for_org" in name
 
 
-def _function_is_org_verified(func_node: ast.AST) -> bool:
+def _function_is_org_verified(func_node: ast.AST, binding: _Binding | None) -> bool:
+    """Is the flagged lookup cleared within ``func_node``?
+
+    ``*_for_org*`` calls clear it function-wide. The ``organization_id`` Compare must be on the
+    bound name when the lookup has a simple binding (#151), else any Compare in the function
+    clears it (the original permissive fallback).
+    """
     for child in ast.walk(func_node):
-        if _mentions_organization_id_check(child) or _mentions_for_org_helper_call(child):
+        if _mentions_for_org_helper_call(child):
+            return True
+        if binding is None:
+            if _mentions_organization_id_check(child):
+                return True
+        elif _checks_bound_row(child, binding):
             return True
     return False
 
 
 class _Violation:
-    __slots__ = ("file", "line", "model")
+    __slots__ = ("bound_name", "file", "line", "model")
 
-    def __init__(self, file: Path, line: int, model: str) -> None:
+    def __init__(self, file: Path, line: int, model: str, bound_name: str | None = None) -> None:
         self.file = file
         self.line = line
         self.model = model
+        self.bound_name = bound_name
 
 
 def _span_lines(source_lines: list[str], start: int, end: int) -> list[str]:
@@ -248,6 +342,14 @@ def scan_file(path: Path) -> list[_Violation]:
             for child in ast.walk(stmt_node):
                 enclosing_stmt[id(child)] = stmt_node
 
+    # Flagged call -> the simple name its result is assigned to (None when it has no simple
+    # binding). Keyed by the Call node's id; the Call is a child of the binding statement.
+    bindings: dict[int, _Binding] = {}
+    for bind_node in ast.walk(tree):
+        bound = _binding_of(bind_node)
+        if bound is not None:
+            bindings[id(bound[0])] = bound[1]
+
     violations: list[_Violation] = []
     for node in ast.walk(tree):
         model = _is_flagged_get_call(node)
@@ -263,9 +365,12 @@ def scan_file(path: Path) -> list[_Violation]:
         if _line_has_opt_out(source_lines, span_start, span_end):
             continue
         func_node = enclosing_func.get(id(node))
-        if func_node is not None and _function_is_org_verified(func_node):
+        binding = bindings.get(id(node))
+        if func_node is not None and _function_is_org_verified(func_node, binding):
             continue
-        violations.append(_Violation(path, lineno, model))
+        violations.append(
+            _Violation(path, lineno, model, binding.name if binding is not None else None)
+        )
     return violations
 
 
@@ -297,10 +402,15 @@ def main(argv: list[str]) -> int:
         all_violations.extend(scan_file(file))
 
     for v in all_violations:
+        subject = (
+            f"has no `{v.bound_name}.organization_id` check in this function"
+            if v.bound_name is not None
+            else "has no organization_id check in this function"
+        )
         msg = (
-            f"{v.file}:{v.line}: `.get({v.model}, ...)` has no organization_id check in this "
-            f"function — IDOR risk (a cross-org id would return another org's row). Opt out "
-            f"with `# org-scope: ok — <reason>` if genuinely safe."
+            f"{v.file}:{v.line}: `.get({v.model}, ...)` {subject} — IDOR risk (a cross-org id "
+            f"would return another org's row). Opt out with `# org-scope: ok — <reason>` if "
+            f"genuinely safe."
         )
         print(msg)
 

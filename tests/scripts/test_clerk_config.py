@@ -476,6 +476,14 @@ SECURITY_ADDITIONS = (
     "src/idraa/services/fair_cam_validation.py",
     "src/idraa/schemas/wizard_step3.py",
     "src/idraa/schemas/sme.py",
+    "src/idraa/tasks/build_css.py",
+    "src/idraa/tasks/vendor_sync.py",
+    "src/idraa/tasks/vendored_assets.py",
+    "src/idraa/static/vendor/integrity.json",
+    "package.json",
+    "tests/unit/test_vendored_js_assets.py",
+    "tests/unit/test_vendored_css_assets.py",
+    "tests/unit/test_vendored_version_manifest.py",
 )
 
 

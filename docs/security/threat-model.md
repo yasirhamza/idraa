@@ -499,8 +499,10 @@ docstring).
   lint_org_scoped_lookups.py`, run in every local gate + CI `gate` job, ASTs
   every file under `src/idraa/{routes,services,repositories}` and flags any
   bare `<expr>.get(Model, id)` on an org-scoped model with no
-  `organization_id` check (or `*_for_org*` delegated-safety call) anywhere
-  in the enclosing function. Its first real run found exactly one live gap
+  `organization_id` check (or `*_for_org*` delegated-safety call) in the
+  enclosing function. Since #151 the `organization_id` check is bound to the
+  looked-up row whenever the result is assigned to a simple name (see the
+  residual-risk bullet below). Its first real run found exactly one live gap
   and ten correct-but-undocumented exemptions (eleven suppressions today, listed below):
   - **Fixed**: `services/controls.py`'s `get_control()` — the concrete
     example this section used to cite as "no org check at all at that
@@ -526,29 +528,36 @@ docstring).
     That is all it establishes. It flags only a bare `.get(Model, id)`; these are
     `select(Control).where(...)` queries, the shape the residual-risk bullet below says it
     never flags, and their own `organization_id` comparison would satisfy its function-wide
-    search for any `.get` added to them later. Their org predicate is held by the two
+    no-binding fallback for any unbound `.get` added to them later. Their org predicate is held by the two
     cross-org tests named above, and their published-and-operating filter by
     `test_repo_filter_matches_predicate` in `tests/test_control_repo_active_stage.py`.
-- **Residual risk, narrowed but real (fact-checked 2026-08-05):** the
-  checker's org-verification search is **function-wide, not bound to the
-  flagged call** — it accepts *any* `organization_id` Compare or
-  `*_for_org*`-named call anywhere in the enclosing function, without
-  requiring either to reference the same variable/id as the flagged
-  lookup. Concretely, this passes the checker today (a live blind spot, not
-  a hypothetical):
+- **Residual risk, narrowed but real (fact-checked 2026-08-05; `organization_id` check bound to
+  the looked-up row, #151):** when a flagged lookup's result is assigned to a simple name
+  (`x = await db.get(Model, id)`, the unawaited or annotated forms, or the walrus
+  `(x := await db.get(...))`), it is cleared only by a Compare in the same function with
+  `x.organization_id` as an operand, positioned after that assignment, so the
+  parent-fetch-then-child-fetch handler is flagged on the child lookup:
   ```python
   async def get_two(db, control_id, run_id, org):
       control = await db.get(Control, control_id)
       if control is None or control.organization_id != org.id:
           raise NotFound()
-      run = await db.get(RiskAnalysisRun, run_id)  # different id, NEVER
-      return control, run  # checked — not flagged
+      run = await db.get(RiskAnalysisRun, run_id)  # different id, NEVER checked: FLAGGED
+      return control, run
   ```
-  A parent-fetch-then-child-fetch handler with two related ids is an
-  ordinary shape, so this is the more exploitable gap versus the allowlist-
-  staleness one below — tracked as issue #151 (bind the check to the
-  specific assigned variable / the flagged call's id argument, not just
-  "some check exists in this function"). Additionally, the checker parses only the
+  A row made safe transitively by a check on a *different* variable (a child fetched by id
+  whose parent was already org-checked) needs an explicit `# org-scope: ok — <reason>`
+  naming that check. What stays heuristic, and is still a blind spot: (1) the
+  `*_for_org*`-named-call clearance is **function-wide and name-based, bound to nothing**: a
+  decoy-named helper that checks nothing clears every lookup in its function, and a
+  `*_for_org*` call on one id clears a bare `.get` on another (the analogous gap, deferred in
+  #151 to its own design pass); (2) a lookup with **no simple binding** (inline use in a
+  return or condition, a chained call, tuple unpacking, a `... or default` value) keeps the
+  original permissive search, where any `organization_id` Compare anywhere in the function
+  clears it; (3) the binding is a name match, not flow analysis: a Compare on `x` after a
+  later rebinding of `x` also clears the earlier lookup of `x`, a Compare on a same-named variable
+  inside a nested function, lambda or comprehension also clears it, and any comparison on
+  `x.organization_id` counts (including `is None`), not only one against the caller's organisation. Additionally, the checker parses only the
   `<expr>.get(Model, id)` shape on a bare model name: a `select(Model).where(Model.id == x)`
   with no org predicate (the dead method above; `services/reports.py:1709-1735`'s legacy
   fallback), an aliased or attribute-qualified model, and the two org-child tables in
@@ -568,8 +577,8 @@ docstring).
   `organization_id` column — P1 ships a single canonical, shared catalog
   (`source` is always `"seed"`), mirroring `ScenarioLibraryEntry`. It is
   listed in `NON_ORG_COLUMN_MODELS`
-  (`scripts/lint_org_scoped_lookups.py:98`), and the list's own header
-  comment (`scripts/lint_org_scoped_lookups.py:85`) is a standing tripwire: "P2's org-authored threat-community
+  (`scripts/lint_org_scoped_lookups.py:122`), and the list's own header
+  comment (`scripts/lint_org_scoped_lookups.py:109`) is a standing tripwire: "P2's org-authored threat-community
   table MUST go in `ORG_SCOPED_MODELS`" — P2 (spec §9) adds a *separate*,
   org-scoped table for org-authored communities, it does not add an
   `organization_id` column to this canonical one. `ORG_SCOPED_MODELS` and
@@ -1082,7 +1091,7 @@ watching:
 
 1. Org-scoping discipline (§7) is **gate-enforced as of 2026-08-05**
    (`scripts/lint_org_scoped_lookups.py`) for its one specific shape (bare
-   `.get(Model, id)`), with a function-wide org-check search not bound to the flagged call (#151, open); still convention-only for any other shape a future
+   `.get(Model, id)`), with the `organization_id` Compare bound to the looked-up row when the result is assigned to a simple name (#151) but the `*_for_org*` name heuristic and the no-binding fallback still function-wide; still convention-only for any other shape a future
    lookup might take. Allowlist currency is gate-enforced since 2026-10-01 by the parity test cited in §7.
 2. Audit-logging coverage (§11) is spot-checked, not exhaustively matrixed.
 3. ~~`CLAUDE.md`'s role list (§6) and VM-envelope figures (§10) are stale~~ —
