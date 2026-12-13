@@ -16,6 +16,16 @@ from fair_cam.quantile_pooling import QuantilePoolingError, fit_norm_trunc
 _FIXTURE_PATH = pathlib.Path(__file__).parent / "fixtures" / "r_oracle_outputs.json"
 _SINGLE_SME_IDS = ["1", "2"]
 
+# Wall-clock budget for the direct fitter calls below (#286). These tests
+# exercise the fitter, not the DeadlineCallback guard: the production default
+# (500 ms, ``wall_clock_ms`` in the fitter signature) stays untouched, but a
+# fit that takes ~60 ms idle runs ~9x slower under CPU oversubscription, so the
+# guard fired in loaded runs. The guard itself is pinned by
+# ``test_deadline_callback_raises_on_timeout`` (``wall_clock_ms=1``), which
+# deliberately keeps its own value. App-side tests get the same treatment from
+# ``tests/conftest.py`` (#36).
+_TEST_BUDGET_MS = 30_000
+
 
 def _load_normal_fixtures() -> dict:
     if not _FIXTURE_PATH.exists():
@@ -46,6 +56,7 @@ def test_fit_matches_r_oracle(fid: str) -> None:
         high=inp["high"],
         min_support=inp["min_support"],
         max_support=max_sup,
+        wall_clock_ms=_TEST_BUDGET_MS,
     )
     assert actual.mean == pytest.approx(expected["mean"], abs=1e-4, rel=1e-4)
     assert actual.sd == pytest.approx(expected["sd"], abs=1e-4, rel=1e-4)
@@ -58,7 +69,7 @@ def test_fit_matches_r_oracle(fid: str) -> None:
 
 def test_rejects_high_less_than_low() -> None:
     with pytest.raises(QuantilePoolingError, match=">= low"):
-        fit_norm_trunc(low=0.9, high=0.1)
+        fit_norm_trunc(low=0.9, high=0.1, wall_clock_ms=_TEST_BUDGET_MS)
 
 
 def test_optimizer_method_pinned_to_nelder_mead(monkeypatch) -> None:
@@ -75,7 +86,7 @@ def test_optimizer_method_pinned_to_nelder_mead(monkeypatch) -> None:
         return real_minimize(*args, **kwargs)
 
     monkeypatch.setattr("fair_cam.quantile_pooling._normal.minimize", spy)
-    fit_norm_trunc(low=0.1, high=0.5)
+    fit_norm_trunc(low=0.1, high=0.5, wall_clock_ms=_TEST_BUDGET_MS)
     assert captured["method"] == "Nelder-Mead"
     assert captured["x0"] == [0.01, 1.0]
     assert captured["options"]["xatol"] == 1e-6
@@ -92,7 +103,9 @@ def test_fit_recovers_quantiles_within_tolerance() -> None:
     quantiles within ~1e-3 (no R-oracle dependency)."""
     from fair_cam.quantile_pooling._normal import _qnormtrunc
 
-    fit = fit_norm_trunc(low=0.2, high=0.8, min_support=0.0, max_support=1.0)
+    fit = fit_norm_trunc(
+        low=0.2, high=0.8, min_support=0.0, max_support=1.0, wall_clock_ms=_TEST_BUDGET_MS
+    )
     q_low = _qnormtrunc(0.05, fit.mean, fit.sd, fit.min_support, fit.max_support)
     q_high = _qnormtrunc(0.95, fit.mean, fit.sd, fit.min_support, fit.max_support)
     assert q_low == pytest.approx(0.2, abs=1e-2)

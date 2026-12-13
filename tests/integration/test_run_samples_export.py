@@ -17,9 +17,11 @@ NOT NULL requirement on ``RunSamples`` (OrgMixin).
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import gzip
 import hashlib
+import time
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -304,6 +306,14 @@ async def test_export_slot_released_on_midstream_close(
     # then .aclose() it (the real signal Starlette sends the body generator
     # on a genuine client disconnect), and assert the module semaphore is
     # free again afterward.
+    #
+    # The release is prompt but NOT synchronous with aclose(): the route's
+    # body is a SYNC generator that Starlette wraps in iterate_in_threadpool,
+    # and aclose() closes only the async wrapper. The sync generator's
+    # ``finally`` (the release) runs when its last reference drops, and the
+    # threadpool worker that served the final next() can still hold that
+    # reference for a moment after posting its result (#298). So poll the
+    # slot with a bounded wait instead of asserting it at once.
     from starlette.requests import Request
 
     from idraa.routes import runs as runs_module
@@ -317,19 +327,46 @@ async def test_export_slot_released_on_midstream_close(
     response = await runs_module.get_run_samples_csv_gz(
         request=request, run_id=run_id2, db=db_session, user=user
     )
-    assert isinstance(response, StreamingResponse)
-    # The slot is held by this in-flight (not-yet-closed) response.
-    assert runs_module._SAMPLES_EXPORT_GUARD.acquire(blocking=False) is False
+    guard = runs_module._SAMPLES_EXPORT_GUARD
 
-    body_iter = response.body_iterator
-    assert isinstance(body_iter, AsyncGenerator)
-    await body_iter.__anext__()  # pull exactly one chunk
-    await body_iter.aclose()  # the real mid-stream-disconnect signal
+    def slot_is_free() -> bool:
+        # Probe: take the slot and hand it straight back (never keep it).
+        if guard.acquire(blocking=False):
+            guard.release()
+            return True
+        return False
 
-    freed = runs_module._SAMPLES_EXPORT_GUARD.acquire(blocking=False)
-    assert freed, "mid-stream close did not release the export concurrency slot"
-    if freed:
-        runs_module._SAMPLES_EXPORT_GUARD.release()
+    slot_confirmed_free = False
+    try:
+        assert isinstance(response, StreamingResponse)
+        # The slot is held by this in-flight (not-yet-closed) response.
+        assert not slot_is_free(), "an in-flight export response must hold the slot"
+
+        body_iter = response.body_iterator
+        assert isinstance(body_iter, AsyncGenerator)
+        await body_iter.__anext__()  # pull exactly one chunk
+        await body_iter.aclose()  # the real mid-stream-disconnect signal
+
+        start = time.monotonic()
+        deadline = start + 10.0
+        slot_confirmed_free = slot_is_free()
+        while not slot_confirmed_free and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+            slot_confirmed_free = slot_is_free()
+        waited = time.monotonic() - start
+        assert slot_confirmed_free, (
+            f"mid-stream close did not release the export concurrency slot within {waited:.2f}s"
+        )
+    finally:
+        # Failure path: free the slot through the route's own idempotent
+        # release (the response's BackgroundTask) so a leaked permit cannot
+        # 429 every later export test in this process.
+        if (
+            not slot_confirmed_free
+            and isinstance(response, StreamingResponse)
+            and response.background is not None
+        ):
+            await response.background()
 
 
 async def test_export_error_path_releases_slot(
