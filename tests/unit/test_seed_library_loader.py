@@ -137,6 +137,80 @@ def test_rejected_list_item_echo_is_bounded_to_64_chars(field: str, kind: str) -
     assert "x" * 65 not in msg
 
 
+@pytest.mark.parametrize(
+    ("anchor", "field_label", "echoed"),
+    [
+        (
+            {"industry": "x" * 200, "revenue_tier": "100m_to_1b"},
+            "calibration_anchor.industry",
+            "x",
+        ),
+        (
+            {"industry": "healthcare", "revenue_tier": "y" * 200},
+            "calibration_anchor.revenue_tier",
+            "y",
+        ),
+        (
+            {"industry": "healthcare", "revenue_tier": "100m_to_1b", "z" * 200: "a"},
+            "calibration_anchor has unknown key(s)",
+            "z",
+        ),
+    ],
+    ids=["industry", "revenue_tier", "unknown_key"],
+)
+def test_rejected_calibration_anchor_echo_is_bounded_to_64_chars(
+    anchor: dict[str, str], field_label: str, echoed: str
+) -> None:
+    # #287: same reflection path as the list-item echoes above, so the same 64-char bound.
+    data = _base()
+    data["calibration_anchor"] = anchor
+    with pytest.raises(ValidationError) as exc:
+        LibraryEntrySeed.model_validate(data)
+    msg = str(exc.value)
+    assert field_label in msg
+    assert echoed * 200 not in msg
+    assert echoed * 64 in msg
+    assert echoed * 65 not in msg
+
+
+def test_rejected_calibration_anchor_unknown_keys_are_each_bounded() -> None:
+    # Several oversized unknown keys: each is truncated on its own, and the sorted order
+    # (taken on the full keys) is preserved.
+    data = _base()
+    data["calibration_anchor"] = {
+        "industry": "healthcare",
+        "revenue_tier": "100m_to_1b",
+        "b" * 200: "a",
+        "a" * 200: "a",
+    }
+    with pytest.raises(ValidationError) as exc:
+        LibraryEntrySeed.model_validate(data)
+    msg = str(exc.value)
+    assert f"unknown key(s) ['{'a' * 64}', '{'b' * 64}']" in msg
+    assert "a" * 65 not in msg
+    assert "b" * 65 not in msg
+
+
+def test_non_string_revenue_tier_is_not_echoed_in_full() -> None:
+    # Through the model, pydantic's own str check rejects a non-string tier first (its error
+    # truncates the input). Calling the field validator directly pins the validator's own
+    # bound for any value that reaches it.
+    big = ["q"] * 200
+    data = _base()
+    data["calibration_anchor"] = {"industry": "healthcare", "revenue_tier": big}
+    with pytest.raises(ValidationError) as exc:
+        LibraryEntrySeed.model_validate(data)
+    assert repr(big) not in str(exc.value)
+
+    unvalidated: Any = {"industry": "healthcare", "revenue_tier": big}
+    with pytest.raises(ValueError, match="revenue_tier must be one of") as direct:
+        LibraryEntrySeed._validate_calibration_anchor(unvalidated)
+    assert repr(big) not in str(direct.value)
+    got = str(direct.value).split("(got: ")[1]
+    assert got.startswith("['q', 'q'")
+    assert len(got) <= 64 + len(")")
+
+
 def test_applicable_sub_sectors_none_validates_unchanged() -> None:
     data = _base()
     data["applicable_sub_sectors"] = None

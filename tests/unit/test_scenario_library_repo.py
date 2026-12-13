@@ -235,9 +235,47 @@ async def test_get_override_by_version_returns_pin_resolution(
     await db_session.commit()
     await db_session.refresh(o)
 
-    row = await repo.get_override_by_version(o.id, 1)
+    row = await repo.get_override_by_version(
+        o.id,
+        1,
+        organization_id=seed_organization.id,  # type: ignore[attr-defined]
+    )
     assert row is not None
     assert row.version == 1
+
+
+@pytest.mark.asyncio
+async def test_get_override_by_version_is_scoped_by_organization(
+    db_session: AsyncSession,
+    seed_organization: object,
+    seed_user: object,
+    seed_library_entry: object,
+) -> None:
+    """An override owned by org A is invisible to a lookup under any other org id (#292)."""
+    repo = ScenarioLibraryRepo(db_session)
+    o = ScenarioLibraryOverride(
+        organization_id=seed_organization.id,  # type: ignore[attr-defined]
+        library_entry_id=seed_library_entry.id,  # type: ignore[attr-defined]
+        library_entry_version=seed_library_entry.version,  # type: ignore[attr-defined]
+        threat_event_frequency={"distribution": "PERT", "low": 1.0, "mode": 2.0, "high": 3.0},
+        reason="r",
+        version=1,
+        created_by=seed_user.id,  # type: ignore[attr-defined]
+    )
+    db_session.add(o)
+    await db_session.commit()
+    await db_session.refresh(o)
+
+    foreign = await repo.get_override_by_version(o.id, 1, organization_id=uuid.uuid4())
+    assert foreign is None
+
+    own = await repo.get_override_by_version(
+        o.id,
+        1,
+        organization_id=seed_organization.id,  # type: ignore[attr-defined]
+    )
+    assert own is not None
+    assert own.id == o.id
 
 
 @pytest.mark.asyncio
