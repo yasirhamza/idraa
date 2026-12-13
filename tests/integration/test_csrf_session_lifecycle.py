@@ -232,7 +232,21 @@ def test_js_reads_csrf_only_through_the_helper() -> None:
     # match, keep scanning (no early return inside the loop), no decoding.
     helper = (root / "static/js/csrf.js").read_text(encoding="utf-8")
     loop = helper[helper.index("for (var i = 0") : helper.index("if (found) return found;")]
-    assert "=== NAME" in loop and "found = " in loop
+    assert "=== NAMES[n]" in loop and "found = " in loop
     assert "return" not in loop and "decodeURIComponent(" not in helper
+    # #294: the outer loop over the names must STOP at the first name that has a
+    # value. Without `&& !found` a plain `csrf_token` planted from a subdomain
+    # would override the `__Host-` cookie in the submitted header.
+    outer_start = helper.index("for (var n = 0")
+    outer_header = helper[outer_start : helper.index("{", outer_start)]
+    assert "NAMES.length" in outer_header and "&& !found" in outer_header, outer_header
+    # #294: the cookie is `__Host-csrf_token` when Secure (prod), `csrf_token`
+    # otherwise. The helper tries the __Host- name first, then the plain one,
+    # then the meta tag — and the names are the middleware's own constants.
+    from idraa.middleware.csrf import CSRF_COOKIE_NAME, CSRF_HOST_COOKIE_NAME
+
+    host_pos = helper.index(f'"{CSRF_HOST_COOKIE_NAME}"')
+    plain_pos = helper.index(f'"{CSRF_COOKIE_NAME}"')
+    assert host_pos < plain_pos < helper.index('meta[name="csrf-token"]')
     base = (root / "templates/base.html").read_text(encoding="utf-8")
     assert base.index("/static/js/csrf.js") < base.index("/static/js/webauthn.js")
