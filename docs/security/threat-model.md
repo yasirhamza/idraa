@@ -1167,8 +1167,8 @@ watching:
     and, since 2026-10-23 (#158), `dast`. It now also fails on `skipped`
     (`.github/workflows/ci.yml:216-218`), and keeps `if: always()` so a failed need cannot
     skip it. `tests/arch/test_ci_runtime_smoke_wiring.py` (run in the `gate` job) pins that
-    condition (one bare `exit 1` step carries it) and that no needed job can report success
-    without running its check: no job-level `if:` or `continue-on-error`, no step-level
+    condition (one bare `exit 1` step carries it) and closes the known ways a needed job
+    reports success without running the check its `run:` names: no job-level `if:` or `continue-on-error`, no step-level
     `continue-on-error` or `if:`, no `IDRAA_GATE_SKIP_*` or `PYTEST_ADDOPTS` in a workflow,
     no `shell:` override or `defaults.run.shell`, no reusable-workflow job or local or
     container action standing in for steps the rules cannot see (SHA-pinning of the remote
@@ -1176,10 +1176,15 @@ watching:
     and exactly one job named `ci-success` across the workflows. Residual: the `run:` check
     matches shell shapes, not exit status, so a command that masks its own status inside a
     script or tool a step invokes is not matched (changing those scripts is its own reviewed
-    gate-integrity change), nor is a pipeline whose failing command is not the last one
-    (the default `run:` shell is `bash -e` without `pipefail`); and the pin lives in the
-    same repository as `ci.yml`, so a PR that edits both is a reviewed gate-integrity
-    change.
+    gate-integrity change), nor is a failing command that `bash -e` does not stop on or
+    whose status the script overrides (the default `run:` shell is `bash -e` without
+    `pipefail`): a pipeline whose failing command is not the last one, a non-final `&&`
+    member, an `if` / `while` / `!` test, a backgrounded command, a `$(...)` inside another
+    command, a `trap ... exit` handler, or a switch name assembled inside the script. Nor
+    does the test pin what each needed job's check command is (only the runtime-smoke
+    command is pinned), so replacing a check outright is an ordinary content edit to a
+    gate-integrity path. The pin lives in the same repository as `ci.yml`; every edit to
+    `.github/**` or `tests/arch/**` is a reviewed gate-integrity change.
 13. **WebAuthn login: an inactive user's passkey use advances the counter with no
     audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
     `sign_count`/`last_used_at` before its active-user check, and the inactive
