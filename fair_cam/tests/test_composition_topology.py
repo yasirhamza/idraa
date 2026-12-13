@@ -6,13 +6,18 @@ secondary/primary weights. They also assert every leaf + pair BooleanGroup has a
 mapping entry so a future group addition cannot silently route through nothing.
 """
 
+import pytest
+
 from fair_cam.models.composition_topology import (
     GROUP_NODE_MAPPING,
     GROUP_TYPE,
+    OR_COMPOSITE_GROUPS,
     PAIR_GROUPS,
+    PAIR_RECIPES,
     BooleanGroup,
     GroupType,
     NodeMapping,
+    check_pair_children_are_not_or_composites,
 )
 
 
@@ -131,3 +136,26 @@ def test_meta_group_operators_slice2() -> None:
     assert GROUP_TYPE[BooleanGroup.DSC_PREVENTION] == GroupType.WEAK_AND
     assert GROUP_TYPE[BooleanGroup.VMC_IDENTIFICATION_CORRECTION_PAIR] == GroupType.AND
     assert GROUP_TYPE[BooleanGroup.DSC_IDENTIFICATION_CORRECTION_PAIR] == GroupType.AND
+
+
+def test_no_pair_group_has_an_or_composite_child() -> None:
+    """Pair groups compose in pass 2, OR-composites in pass 3, so a pair whose child is
+    an OR-composite would read an absent value and silently get none. The live topology
+    must pass the same check module import runs."""
+    check_pair_children_are_not_or_composites(PAIR_RECIPES, OR_COMPOSITE_GROUPS)
+    for left, right in PAIR_RECIPES.values():
+        assert left not in OR_COMPOSITE_GROUPS and right not in OR_COMPOSITE_GROUPS
+
+
+def test_a_pair_with_an_or_composite_child_trips_the_topology_check() -> None:
+    bad = {
+        **PAIR_RECIPES,
+        BooleanGroup.VMC_IDENTIFICATION_CORRECTION_PAIR: (
+            BooleanGroup.LEC_PREVENTION,  # an OR-composite
+            BooleanGroup.VMC_CORRECTION,
+        ),
+    }
+    with pytest.raises(
+        AssertionError, match=r"vmc_identification_correction_pair -> lec_prevention"
+    ):
+        check_pair_children_are_not_or_composites(bad, OR_COMPOSITE_GROUPS)

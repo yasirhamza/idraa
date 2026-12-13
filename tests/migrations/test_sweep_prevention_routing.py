@@ -63,8 +63,9 @@ def test_prints_exactly_the_four_expected_lines_and_leaves_the_file_unchanged(
     before = _sha(seeded_db)
     assert sweep_mod.main(["sweep", str(seeded_db)]) == 0
     out = capsys.readouterr()
-    # 12 completed; 1 already stale; 5 to flag (res, av, det, v1, removed); 1 via the V1 fallback.
-    assert out.out == "completed=12\nalready_stale=1\nwould_flag=5\nv1_fallback=1\n"
+    # 13 completed; 1 already stale; 5 to flag (res, av, det, v1, removed); 1 via the V1 fallback
+    # (r_v1_removed is completed but not flagged: its deleted row is no longer a carrier).
+    assert out.out == "completed=13\nalready_stale=1\nwould_flag=5\nv1_fallback=1\n"
     assert out.err == ""
     assert _sha(seeded_db) == before
 

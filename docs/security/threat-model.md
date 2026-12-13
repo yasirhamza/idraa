@@ -774,7 +774,7 @@ every caller passed a literal or a UUID). A guard in
 
 **Export**: CSV/XLSX formula-injection guarded by single-quote-prefixing any
 cell starting with `=+-@\t\r` (`utils/csv_export.py:33-40`, applied by `csv_response` to every cell and reused by
-`services/sample_export.py:68,181`); the XLSX verification workbook has its own superset guard, `_neutralize` (`services/verification_workbook.py:51-69`), which also prefixes a leading `\n` and
+`services/sample_export.py:68,181`); the XLSX verification workbook has its own superset guard, `_neutralize` (`services/verification_workbook.py:52-70`), which also prefixes a leading `\n` and
 legacy `{=...}` array-formula braces. PDF report
 strings pass through `rl_escape()` before hitting a reportlab `Paragraph`
 (`services/pdf_report.py:25-27,515-517,561` plus the by-threat-community

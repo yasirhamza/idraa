@@ -8,6 +8,7 @@ This module is data-only; the operator implementations live in
 `fair_cam/composition.py` (T5).
 """
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -495,3 +496,36 @@ GROUP_NODE_MAPPING: dict[BooleanGroup, NodeMapping] = {
         "implementation-calibration",
     ),
 }
+
+
+# --------------------------------------------------------------------------- #
+# Topology invariant: pair groups never have an OR-composite child
+# --------------------------------------------------------------------------- #
+#
+# `compose_groups` runs three passes: leaf groups, then PAIR_RECIPES (pass 2), then
+# OR_COMPOSITE_RECIPES (pass 3). A pair reads its two children from the groups
+# already composed, so a child that is an OR-composite is not there yet when the
+# pair is evaluated and the pair would silently get no value. Today no pair has one
+# (exact-equality tests pin the recipes); this check makes the ordering assumption
+# fail loudly at import if a future recipe breaks it.
+
+
+def check_pair_children_are_not_or_composites(
+    pair_recipes: Mapping[BooleanGroup, tuple[BooleanGroup, BooleanGroup]],
+    or_composite_groups: Collection[BooleanGroup],
+) -> None:
+    """Raise AssertionError when any pair group lists an OR-composite as a child."""
+    offenders = sorted(
+        f"{pair.value} -> {child.value}"
+        for pair, children in pair_recipes.items()
+        for child in children
+        if child in or_composite_groups
+    )
+    if offenders:
+        raise AssertionError(
+            "pair group(s) have an OR-composite child, which is composed AFTER the pair "
+            f"pass so the pair would silently get no value: {', '.join(offenders)}"
+        )
+
+
+check_pair_children_are_not_or_composites(PAIR_RECIPES, OR_COMPOSITE_GROUPS)

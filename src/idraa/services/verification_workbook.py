@@ -33,6 +33,7 @@ import math
 import re
 from typing import Any
 
+from fair_cam.models.composition_topology import BooleanGroup
 from fair_cam.models.control import Control as FairCamControl
 from fair_cam.models.control import FairCamControlFunctionAssignment
 from fair_cam.models.sub_function import FairCamSubFunction
@@ -262,12 +263,14 @@ def _emit_fail_aggregate_cause(n_failed: int) -> str:
 
 def run_is_routing_current(composition_provenance: object) -> bool:
     """True iff the stored ``composition_provenance`` is a list holding a dict whose
-    ``"group"`` is ``"lec_prevention_threat_event"`` (the entry a run made under the
-    per-function prevention routing carries). Any other shape is False; never raises."""
+    ``"group"`` is ``BooleanGroup.LEC_PREVENTION_THREAT_EVENT`` (``"lec_prevention_threat_event"``,
+    the entry a run made under the per-function prevention routing carries). Any other
+    shape is False; never raises."""
     if not isinstance(composition_provenance, list):
         return False
     return any(
-        isinstance(entry, dict) and entry.get("group") == "lec_prevention_threat_event"
+        isinstance(entry, dict)
+        and entry.get("group") == BooleanGroup.LEC_PREVENTION_THREAT_EVENT.value
         for entry in composition_provenance
     )
 
@@ -1675,7 +1678,6 @@ def _write_controls_sheet(
     from fair_cam.models.composition_topology import (
         GROUP_NODE_MAPPING,
         GROUP_TYPE,
-        BooleanGroup,
         GroupType,
         sub_function_to_group,
     )
@@ -2406,10 +2408,14 @@ def _agg_let_collect_scenarios(
     run: Any,
     *,
     k: int,
+    routing_current: bool,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int, int]:
     """Partition an aggregate run's scenarios into the in-Excel (reconstructible,
     within the K cap) set and the summary-only set, reusing the SAME subset/gating
     semantics as the legacy ``_build_aggregate_workbook``.
+
+    ``routing_current`` is the run's routing-current flag, computed once per workbook by
+    the caller (``_routing_current_of``) and shared with the Controls sheet.
 
     Returns ``(in_excel, summary_only, m, n_excluded_kcap, n_excluded_nonrecon)``.
     Each ``in_excel`` entry is ``{name, scenario, mults, app_res_ale, app_base_ale}``
@@ -2429,7 +2435,6 @@ def _agg_let_collect_scenarios(
         str(s.get("scenario_id")): s for s in (sis.get("scenarios") or [])
     }
 
-    routing_current = _routing_current_of(run)
     in_excel: list[dict[str, Any]] = []
     summary_only: list[dict[str, Any]] = []
     n_excluded_kcap = 0
@@ -2994,8 +2999,9 @@ def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> b
 
     mc_iterations = int(run.mc_iterations or 0)
 
+    routing_current = _routing_current_of(run)
     in_excel, summary_only, m, n_excluded_kcap, n_excluded_nonrecon = _agg_let_collect_scenarios(
-        run, k=k
+        run, k=k, routing_current=routing_current
     )
 
     # Per-run N ceiling first, then the aggregate ΣN scale-down.
@@ -3070,7 +3076,7 @@ def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> b
         combined_effect_hint=("the Aggregate sheet's per-scenario blocks (composed multipliers)"),
         scope_note=_SCOPE_NOTE_AGGREGATE,
         help_base_url=base_url,
-        routing_current=_routing_current_of(run),
+        routing_current=routing_current,
     )
 
     wb.close()  # serializes the workbook into buf
