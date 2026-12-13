@@ -437,8 +437,9 @@ docstring).
 ## 7. B7 — Multi-tenancy / org boundary (IDOR)
 
 - **I/E**: repository reads of org-scoped tables take `organization_id` (`repositories/scenario_repo.py:65-82`,
-  `repositories/run_repo.py:27-41`), except the zero-caller, unscoped `get_override_by_version`
-  (`repositories/scenario_library_repo.py:361-377`, invisible to the checker below);
+  `repositories/run_repo.py:27-41`); the pin-resolution lookup `get_override_by_version`
+  (`repositories/scenario_library_repo.py:361-384`, no production caller) also requires
+  `organization_id` since #292, though its shape is invisible to the checker below;
   the codebase follows a "no bare-PK / no existence-oracle" convention —
   cross-org IDs 404, not 403, so lookups don't leak existence
   (`routes/overlays.py:458`, `routes/scenarios.py:732,774`,
@@ -838,13 +839,14 @@ new export format must re-implement, not assume is "someone else's problem."
   import, loss pinning, library overrides. (2) **SME-row cap:**
   `max_smes_per_fieldset` (`config.py:180-184`, default 20, env
   `MAX_SMES_PER_FIELDSET`) bounds the SME-estimate rows per fieldset through one
-  shared validator (`schemas/wizard_step3.py:52-58`) that both fieldset models call;
+  shared validator (`schemas/wizard_step3.py:58-64`) that both fieldset models call;
   the wizard applies it on every step-3/4 POST (`routes/scenarios.py:2707-2708`) and
   again before finalize (`routes/scenarios.py:3255`). The finalize fit is further
   bounded per fit (`quantile_fit_maxiter` 200, `config.py:188`;
   `quantile_fit_wall_clock_ms` 500 ms, `config.py:193`) and per call
-  (`finalize_wall_clock_ms` 5000 ms, `config.py:196`). The row schema does not
-  itself reject a non-finite `high` (#141, open).
+  (`finalize_wall_clock_ms` 5000 ms, `config.py:196`). The row schema rejects a
+  non-finite `low` or `high` (`allow_inf_nan=False`, #141), so a hand-built POST gets the same
+  422 as a negative number.
 - **D (disk).** A dispatch is refused while the DB volume has less than
   `min_free_disk_bytes` free (`config.py:241`, default 300 MB;
   `services/runs.py:155-168`), the 2026-06-29 full-disk outage class; per-iteration

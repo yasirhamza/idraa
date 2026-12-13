@@ -33,8 +33,14 @@ class _ForbidExtra(BaseModel):
 class SMEEstimateRow(_ForbidExtra):
     sme_id: UUID | None = None
     sme_name: Annotated[str | None, Field(min_length=1, max_length=200)] = None
-    low: Annotated[float, Field(gt=0)]
-    high: Annotated[float, Field(ge=0)]
+    # allow_inf_nan=False (issue #141): ``float("Infinity")`` / ``float("1e999")``
+    # parse, and pydantic's float accepts inf/nan by default, so a hand-crafted
+    # (JS-disabled) POST could otherwise carry a non-finite bound past gt/ge
+    # (``inf`` satisfies both, and ``high >= low``) into the draft state and the
+    # finalize fit. Reject at the boundary, as a field error the route flashes
+    # at 422 exactly like a negative number.
+    low: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    high: Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
     @model_validator(mode="after")
     def _xor_identity(self) -> SMEEstimateRow:

@@ -5,6 +5,7 @@ Spec §8.1 §8.4.
 
 from __future__ import annotations
 
+import math
 import uuid
 from typing import Any
 
@@ -1192,3 +1193,172 @@ async def test_wizard_deeplink_get_fair_params_match_post_path(
     assert state_get.get("asset_class") == state_post.get("asset_class"), (
         "GET and POST paths must produce identical asset_class"
     )
+
+
+# ---------------------------------------------------------------------------
+# Issue #141: a hand-crafted (JS-disabled) wizard POST carrying a non-finite
+# SME estimate must be rejected at the form boundary with the same 422 flash a
+# negative number gets — never a 500, never a stored non-finite value, never a
+# Scenario row. Before the fix `SMEEstimateRow` accepted ``high=inf`` (``float``
+# parses "Infinity" / "inf" / "1e999"), so tef/pl/sl rows reached
+# ``state.sme_estimates`` and only the engine-level ``strict_json_dumps``
+# backstop stopped them — as an uncaught StatementError (HTTP 500) at commit.
+# ---------------------------------------------------------------------------
+
+_NON_FINITE_FIELDSETS = ("tef", "vuln", "pl", "sl")
+_NON_FINITE_TOKENS = ("Infinity", "inf", "1e999", "-Infinity", "NaN")
+
+
+def _non_finite_numbers(obj: Any) -> list[float]:
+    """Walk a JSON-shaped object and return every non-finite float in it."""
+    found: list[float] = []
+    if isinstance(obj, dict):
+        for value in obj.values():
+            found += _non_finite_numbers(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            found += _non_finite_numbers(value)
+    elif isinstance(obj, float) and not math.isfinite(obj):
+        found.append(obj)
+    return found
+
+
+def _page_body_with_bad_value(fieldset: str, *, low: str, high: str) -> tuple[int, dict[str, str]]:
+    """Hand-built step-3/4 form body: ``fieldset`` carries the given raw
+    low/high strings; the other fieldset on the same page is valid so the bad
+    row is the only reason for a rejection."""
+    step = 3 if fieldset in ("tef", "vuln") else 4
+    valid = {
+        "tef": ("1", "5"),
+        "vuln": ("0.1", "0.4"),
+        "pl": ("1000", "5000"),
+        "sl": ("200", "900"),
+    }
+    body: dict[str, str] = {}
+    for fs in ("tef", "vuln") if step == 3 else ("pl", "sl"):
+        fs_low, fs_high = (low, high) if fs == fieldset else valid[fs]
+        body[f"{fs}_sme_name_0"] = "A"
+        body[f"{fs}_low_0"] = fs_low
+        body[f"{fs}_high_0"] = fs_high
+    return step, body
+
+
+async def _post_bad_row_and_assert_rejected(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    org_id: uuid.UUID,
+    *,
+    fieldset: str,
+    low: str,
+    high: str,
+) -> str:
+    tx = await _bootstrap_to_fair_page(client, db_session, org_id)
+    step, body = _page_body_with_bad_value(fieldset, low=low, high=high)
+    await client.get(f"/scenarios/new/wizard/step/{step}?tx={tx}")
+    before = await _load_state_json(db_session, tx)
+    await db_session.rollback()
+    resp = await csrf_post(client, f"/scenarios/new/wizard/step/{step}?tx={tx}", data=body)
+    assert resp.status_code == 422, (fieldset, low, high, resp.status_code)
+    await db_session.rollback()
+    after = await _load_state_json(db_session, tx)
+    assert _non_finite_numbers(after) == []
+    assert after["sme_estimates"] == before["sme_estimates"]  # nothing persisted
+    assert (await db_session.execute(select(Scenario))).scalars().all() == []
+    return str(resp.text)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", _NON_FINITE_TOKENS)
+@pytest.mark.parametrize("fieldset", _NON_FINITE_FIELDSETS)
+async def test_wizard_post_rejects_non_finite_high_with_422(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    fieldset: str,
+    token: str,
+) -> None:
+    client, org_id = authed_analyst
+    low = "0.1" if fieldset == "vuln" else "1"
+    await _post_bad_row_and_assert_rejected(
+        client, db_session, org_id, fieldset=fieldset, low=low, high=token
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fieldset", _NON_FINITE_FIELDSETS)
+async def test_wizard_post_rejects_non_finite_low_with_422(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    fieldset: str,
+) -> None:
+    client, org_id = authed_analyst
+    await _post_bad_row_and_assert_rejected(
+        client, db_session, org_id, fieldset=fieldset, low="Infinity", high="Infinity"
+    )
+
+
+@pytest.mark.asyncio
+async def test_wizard_post_non_finite_flash_names_the_field_and_says_finite(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+) -> None:
+    # The rejection has the same shape as the negative-number one ("rows.0.low:
+    # Input should be greater than 0"): a field-addressed pydantic message, not
+    # a bare "Invalid input" — and it says WHY.
+    client, org_id = authed_analyst
+    text = await _post_bad_row_and_assert_rejected(
+        client, db_session, org_id, fieldset="tef", low="1", high="Infinity"
+    )
+    assert "Please review your inputs" in text
+    assert "rows.0.high: Input should be a finite number" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fieldset", _NON_FINITE_FIELDSETS)
+async def test_finalize_rejects_legacy_draft_carrying_non_finite_estimate(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    fieldset: str,
+) -> None:
+    """Defence in depth for rows written BEFORE the engine-level strict JSON
+    serializer (#327): a draft whose ``state_json`` already carries an
+    ``Infinity`` token (the read side is deliberately permissive) must be
+    rejected by finalize's ``_assert_finalizable`` as a review-page 422 flash
+    — not a 500 from the later ``advance_step`` re-serialization, and never a
+    fitted Scenario."""
+    import json
+
+    from sqlalchemy import text
+
+    client, org_id = authed_analyst
+    tx = await _bootstrap_to_fair_page(client, db_session, org_id)
+    await _persist_fair_rows_via_steps_3_and_4(
+        client,
+        db_session,
+        tx,
+        tef=[("A", 1.0, 12.0)],
+        vuln=[("A", 0.05, 0.5)],
+        pl=[("A", 100000.0, 5000000.0)],
+        sl=[("A", 1000.0, 20000.0)],
+    )
+    state_json = await _load_state_json(db_session, tx)
+    state_json["sme_estimates"][fieldset][0]["high"] = float("inf")
+    # Raw text write: json.dumps emits the non-standard ``Infinity`` token, the
+    # exact shape a pre-#327 row could carry (the ORM path now refuses it).
+    await db_session.execute(
+        text("UPDATE wizard_drafts SET state_json = :s WHERE tx_id = :t"),
+        {"s": json.dumps(state_json), "t": tx.hex},
+    )
+    await db_session.commit()
+    await db_session.close()
+    version_token = await _current_version_token(db_session, tx)
+    await db_session.close()
+
+    resp = await csrf_post(
+        client,
+        f"/scenarios/new/wizard/finalize?tx={tx}",
+        data={"version_token": str(version_token)},
+    )
+    assert resp.status_code == 422, (fieldset, resp.status_code)
+    assert "finite" in resp.text
+    await db_session.rollback()
+    assert (await db_session.execute(select(Scenario))).scalars().all() == []
