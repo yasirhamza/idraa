@@ -106,23 +106,23 @@ full-doc re-audit. This is the app's outermost **authentication** layer (only
 the B1 request-framing guard sits outside it, since 2026-09)
 (`middleware/uat_basic_auth.py`, wired at `app.py:1289`; confirmed order
 `app.py:1231-1295`) — outside even `setup_guard` (which carries no boundary
-letter of its own; see §6), the security headers (so its 401s carry none), B3's CSRF and B2's session auth. A single
+letter of its own; see §6), the security headers (so it stamps the same header map on its own 401s, HSTS included in prod; pinned by `tests/integration/test_uat_basic_auth.py` and `tests/integration/test_security_headers.py`), B3's CSRF and B2's session auth. A single
 shared HTTP Basic credential gating the hosted UAT
 deployment, layered ON TOP of the app's normal `/login` session auth (compromising
 the edge credential does not equal compromising the app, per the module
 docstring).
 
 - **S/E**: when `UAT_BASIC_AUTH_PASSWORD` is unset (dev/test/local docker),
-  the middleware is a pure no-op (`uat_basic_auth.py:77-78`) — this boundary
+  the middleware is a pure no-op (`uat_basic_auth.py:93-94`) — this boundary
   doesn't exist outside the hosted UAT runtime. When set, every request
   without a valid `Authorization: Basic` header 401s
-  (`_check_auth`, `uat_basic_auth.py:103-137`), except the exact paths in
-  `EXEMPT_PATHS` (`uat_basic_auth.py:33-48` — `/healthz` plus enumerated PWA install assets),
-  and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:74`) — a guard against a future
+  (`_check_auth`, `uat_basic_auth.py:115-149`), except the exact paths in
+  `EXEMPT_PATHS` (`uat_basic_auth.py:34-49` — `/healthz` plus enumerated PWA install assets),
+  and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:90`) — a guard against a future
   POST handler on one of those paths silently inheriting an unauthenticated
   write.
 - **T (misconfiguration)**: an empty-string `user` with a real password set
-  fails closed rather than matching any caller (`uat_basic_auth.py:82-83`,
+  fails closed rather than matching any caller (`uat_basic_auth.py:98-99`,
   explicit trap comment).
 - **S (weak credential, C6, 2026-09)**: the credential is read from
   `Settings.uat_basic_auth_user` / `uat_basic_auth_password`
@@ -133,7 +133,7 @@ docstring).
   refuses to boot. Unset stays allowed (self-hosted, no pre-gate).
 - **S (timing)**: `secrets.compare_digest` on both user and password,
   assigned to locals and AND-ed at the end rather than short-circuited
-  (`uat_basic_auth.py:135-137`) — the docstring explains the short-circuit
+  (`uat_basic_auth.py:147-149`) — the docstring explains the short-circuit
   form would leak "wrong user" vs. "wrong password" via response timing.
 - **Residual risk**: single shared credential (not per-user), by design for a UAT gate —
   compromise exposes the instance only to the inner (still-intact) session auth. Guesses are not
