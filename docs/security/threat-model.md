@@ -612,7 +612,7 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   (`app.py:103-106`), which Starlette constructs with
   `select_autoescape(["html", "htm", "xml"])`; confirmed live
   (`templates.env.autoescape` is the `select_autoescape` closure) and
-  confirmed total — all 146 tracked templates are `.html`, so autoescape covers every
+  confirmed total — all 147 tracked templates are `.html`, so autoescape covers every
   one; the two `| safe` bypasses emit app-built markup only (`app.py:158`'s `csrf_field()`
   Markup, the segno TOTP SVG at `templates/account/_totp.html:12`). **Alpine `x-data` is the sharp edge**: an attribute the browser
   HTML-decodes before Alpine evaluates it as a JS expression, so autoescape is
