@@ -418,8 +418,8 @@ docstring).
   "Corrected 2026-08-05" note was dropped in a later consolidation (re-checked 2026-10-23).
 - **New analyst+ POST (Threat Agent Library, 2026-10-01):** `POST
   /scenarios/{scenario_id}/confirm-threat-community`
-  (`routes/scenarios.py:1556`) is gated `require_role(UserRole.ANALYST,
-  UserRole.ADMIN)` (`routes/scenarios.py:1562`) — REVIEWER and VIEWER get 403. It is the
+  (`routes/scenarios.py:1575`) is gated `require_role(UserRole.ANALYST,
+  UserRole.ADMIN)` (`routes/scenarios.py:1581`) — REVIEWER and VIEWER get 403. It is the
   dedicated confirm path; edit-form and wizard saves also resolve it (§11).
 - **Role assignment and the last-admin invariant (added by the 2026-10-23 re-audit):** only
   an ADMIN with a fresh ADMIN step-up can change a role or deactivate a user (`/users/{id}/edit`
@@ -457,7 +457,7 @@ docstring).
   `organization_id` since #292, though its shape is invisible to the checker below;
   the codebase follows a "no bare-PK / no existence-oracle" convention —
   cross-org IDs 404, not 403, so lookups don't leak existence
-  (`routes/overlays.py:458`, `routes/scenarios.py:732,774`,
+  (`routes/overlays.py:458`, `routes/scenarios.py:747,789`,
   `routes/qualitative_bands.py:224,262`). `routes/controls.py:711`'s check
   (`assignment.control_id != control_id`) is not itself an org check — it's
   transitively safe because `control` was org-verified earlier in the same handler
@@ -648,9 +648,9 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   CSRF context-var patch that defensively also covers `from_string` *in case
   it's ever called* — it documents an environment capability, not a used
   one. 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
-  (`routes/scenarios.py:2393-2395`, consumed at `routes/scenarios.py:2573`) indexes a **fixed
-  6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2385`), and
-  two more pick one of two literals by a flag (`routes/scenarios.py:3020-3022`, `routes/help.py:134`);
+  (`routes/scenarios.py:2412-2414`, consumed at `routes/scenarios.py:2592`) indexes a **fixed
+  6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2404`), and
+  two more pick one of two literals by a flag (`routes/scenarios.py:3039-3041`, `routes/help.py:134`);
   one `{% include %}` joins a registry slug into a path (`templates/help/_article.html:28`;
   slugs are code constants, `help_content.py:169`). None takes attacker-controlled text.
 - **CSP is not an XSS backstop (2026-10-23)** — `SecurityHeadersMiddleware` (§1) sends a
@@ -855,8 +855,8 @@ new export format must re-implement, not assume is "someone else's problem."
   `max_smes_per_fieldset` (`config.py:180-184`, default 20, env
   `MAX_SMES_PER_FIELDSET`) bounds the SME-estimate rows per fieldset through one
   shared validator (`schemas/wizard_step3.py:58-64`) that both fieldset models call;
-  the wizard applies it on every step-3/4 POST (`routes/scenarios.py:2707-2708`) and
-  again before finalize (`routes/scenarios.py:3255`). The finalize fit is further
+  the wizard applies it on every step-3/4 POST (`routes/scenarios.py:2726-2727`) and
+  again before finalize (`routes/scenarios.py:3274`). The finalize fit is further
   bounded per fit (`quantile_fit_maxiter` 200, `config.py:188`;
   `quantile_fit_wall_clock_ms` 500 ms, `config.py:193`) and per call
   (`finalize_wall_clock_ms` 5000 ms, `config.py:196`). The row schema rejects a
