@@ -184,6 +184,11 @@ group PRs.
   the diff as the human review checkpoint. The vendored versions are also
   declared in a build-inert `package.json` solely so Dependabot's alert
   coverage extends to the front-end assets — it drives no build step.
+  `test_vendored_version_manifest.py` also fails when any file under
+  `static/vendor/` has no pin, or a template references an unpinned vendored
+  file, so a dropped-in extra file cannot ship unverified; and a change to the
+  asset-pipeline tasks, `integrity.json`, `package.json` or the byte-pin tests
+  routes to the security reviewer (gate-integrity review path, #255).
 
 Neither mechanism substitutes for upstream-signed provenance (not offered by
 Tailwind's release process or the vendored CDNs today); both are the best

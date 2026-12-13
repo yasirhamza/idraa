@@ -103,3 +103,40 @@ def test_integrity_pins_have_no_orphans() -> None:
         assert (VENDOR_DIR / filename).exists(), (
             f"integrity.json pins {filename} but it is not in {VENDOR_DIR}"
         )
+
+
+def test_every_vendored_file_is_pinned() -> None:
+    """Mirror of the orphan test: every file shipped under ``static/vendor/`` has a pin.
+
+    The byte-pin tests iterate ``integrity.json``, so a file dropped into the
+    directory without a pin (a second script, a font, a stray ``.map``) would be
+    served from same-origin ``/static/`` completely unverified. ``vendor-sync``
+    rewrites ``integrity.json`` wholesale from ``FILE_ASSETS``, so there is no
+    legitimate unpinned file: anything else here must be registered as an asset.
+    """
+    on_disk = {
+        path.relative_to(VENDOR_DIR).as_posix()
+        for path in VENDOR_DIR.rglob("*")
+        if path.is_file() and path != INTEGRITY
+    }
+    unpinned = sorted(on_disk - set(_INTEGRITY))
+    assert unpinned == [], (
+        f"files under {VENDOR_DIR} with no integrity.json pin: {unpinned} — register the asset "
+        "in vendored_assets.FILE_ASSETS and run `python -m idraa.tasks vendor-sync`, or remove it"
+    )
+
+
+def test_every_template_vendor_reference_is_pinned() -> None:
+    """Any template (not just base.html's three known assets) that points into
+    ``/static/vendor/`` must name a file pinned in integrity.json."""
+    templates = BASE_HTML.parent
+    ref = re.compile(r"/static/vendor/([^\"'?#\s>)]+)")
+    unpinned: list[str] = []
+    seen = 0
+    for template in sorted(templates.rglob("*.html")):
+        for name in ref.findall(template.read_text(encoding="utf-8")):
+            seen += 1
+            if name not in _INTEGRITY:
+                unpinned.append(f"{template.relative_to(templates).as_posix()}: {name}")
+    assert seen, "no /static/vendor/ references found in templates; the pattern is stale"
+    assert unpinned == [], f"templates reference vendored files with no integrity pin: {unpinned}"
