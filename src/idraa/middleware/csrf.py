@@ -15,11 +15,24 @@ Design (GHSA-46jj-823j-mjj9 finding "B4", see
   session (or for no session at all) cannot authorize a write presented
   alongside a DIFFERENT session's cookie — closing B4: pre-fix, the token
   proved only "this server minted it", not "for this session".
-- Cookie ``csrf_token`` is set on any response that does not already carry
-  a cookie valid under the CURRENT binding. ``HttpOnly=False`` (intentional
-  — the double-submit pattern requires JS/Jinja to read the value for the
-  form field or X-CSRF-Token header). ``SameSite=Strict`` + ``Secure`` in
-  non-dev envs. ``Path=/``.
+- The cookie is set on any response that does not already carry a cookie
+  valid under the CURRENT binding. ``HttpOnly=False`` (intentional — the
+  double-submit pattern requires JS/Jinja to read the value for the form
+  field or X-CSRF-Token header). ``SameSite=Strict`` + ``Secure`` in non-dev
+  envs. ``Path=/``.
+- **Cookie name (#294):** ``__Host-csrf_token`` when ``secure_cookie`` is on
+  (prod), plain ``csrf_token`` otherwise (dev/test over http). The ``__Host-``
+  prefix makes a browser accept the cookie only over HTTPS with ``Secure``,
+  ``Path=/`` and no ``Domain`` — so a sibling subdomain or a plain-HTTP
+  response can never plant or shadow it (cookie tossing). Browsers REJECT a
+  ``__Host-`` cookie that lacks ``Secure``, which is why the prefix is tied to
+  ``secure_cookie`` and never used without it. In secure mode the legacy
+  ``csrf_token`` name is NEVER read: accepting it would keep the shadowing
+  hole open. A browser holding only the old cookie behaves exactly like one
+  with no cookie (a GET mints the new cookie; an unsafe request gets the
+  "cookie missing" 403, and HX requests reload) — a one-time reload for tabs
+  open across the deploy — and a stale ``csrf_token`` cookie is expired on any
+  response the route returned (never on this middleware's own CSRF 403s).
 - On unsafe methods (POST/PUT/PATCH/DELETE), the middleware requires the
   cookie value to match EITHER a form field ``_csrf`` OR a header
   ``X-CSRF-Token``, AND to verify under the CURRENT binding. No
@@ -95,7 +108,13 @@ from starlette.types import ASGIApp
 
 logger = logging.getLogger(__name__)
 
+# Cookie name per mode (see the module docstring, "Cookie name (#294)"):
+# ``CSRF_COOKIE_NAME`` is the non-secure (dev/test over http) name AND the legacy
+# name that secure mode expires; ``CSRF_HOST_COOKIE_NAME`` is the secure-mode
+# name. Server code outside this module must not hardcode either — read the
+# name from the cookie jar the middleware set, or from ``request.state``.
 CSRF_COOKIE_NAME = "csrf_token"
+CSRF_HOST_COOKIE_NAME = "__Host-csrf_token"
 CSRF_FORM_FIELD = "_csrf"
 CSRF_HEADER_NAME = "X-CSRF-Token"
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -312,6 +331,9 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         # derived key, never the raw secret (see derive_csrf_key).
         self._key = derive_csrf_key(secret)
         self._secure_cookie = secure_cookie
+        # Resolved ONCE: a ``__Host-`` cookie without ``Secure`` is rejected by
+        # browsers, so the prefix is used only when cookies are Secure.
+        self._cookie_name = CSRF_HOST_COOKIE_NAME if secure_cookie else CSRF_COOKIE_NAME
         self._session_cookie_name = session_cookie_name
         self._max_body_bytes = max_body_bytes
 
@@ -358,7 +380,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         #    ``test_consecutive_gets_return_same_cookie``) while re-minting
         #    the moment the binding changes (e.g. anon -> post-login
         #    session; test: ``test_authenticated_get_with_anon_bound_cookie_remints``).
-        inbound = request.cookies.get(CSRF_COOKIE_NAME)
+        inbound = request.cookies.get(self._cookie_name)
         if inbound and verify_csrf_token(inbound, self._key, binding):
             token = inbound
             fresh = False
@@ -408,11 +430,16 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         if fresh:
             self._set_csrf_cookie(response, token)
+        if self._secure_cookie and CSRF_COOKIE_NAME in request.cookies:
+            # Secure mode never reads the legacy name (#294) — expire a stale
+            # one so it does not linger. Only on this route-response path:
+            # the cookie-missing 403 must stay Set-Cookie-free (rev 3 Sec-N1).
+            response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=True, samesite="strict")
         return response
 
     def _set_csrf_cookie(self, response: Response, token: str) -> None:
         response.set_cookie(
-            CSRF_COOKIE_NAME,
+            self._cookie_name,
             token,
             httponly=False,  # JS/Jinja must read — double-submit pattern
             samesite="strict",
