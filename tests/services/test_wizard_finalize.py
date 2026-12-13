@@ -33,6 +33,9 @@ from idraa.services.wizard_finalize import (
 )
 from idraa.services.wizard_state import WizardState
 
+# Wall-clock budget for direct fitter calls in this module (#286).
+_TEST_FIT_BUDGET_MS = 30_000
+
 
 def _state_with(estimates: dict[str, list[dict[str, Any]]]) -> WizardState:
     return WizardState(
@@ -612,8 +615,14 @@ def test_multi_sme_capped_tef_vuln_pert_matches_direct_mixture_collapse() -> Non
         assert actual_pert == expected_pert
         assert results[fs].mode_clamp_reason == expected_reason
 
+    # Direct fitter call: the conftest QUANTILE_FIT_WALL_CLOCK_MS override only
+    # reaches fits made through Settings, so give this one an explicit budget
+    # (#286); the production default stays 500 ms.
     vuln_fits = [
-        fit_norm_trunc(r["low"], r["high"], **fieldset_support("vuln")) for r in rows["vuln"]
+        fit_norm_trunc(
+            r["low"], r["high"], wall_clock_ms=_TEST_FIT_BUDGET_MS, **fieldset_support("vuln")
+        )
+        for r in rows["vuln"]
     ]
     vuln_mix = combine_norm(vuln_fits)
     expected_pert, expected_reason = normal_mixture_to_pert_approx(vuln_mix)
