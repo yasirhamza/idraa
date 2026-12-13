@@ -49,6 +49,14 @@ Idraa FastAPI process (single VM: performance / 2 cpu / 4096mb, fly.toml:91-94)
 SQLite (Fly volume, /data/riskflow.db) — local to the VM, not network-reachable
 ```
 
+The eight middleware, outermost first, are `RequestFramingMiddleware`, `uat_basic_auth`,
+`setup_guard`, `SecurityHeadersMiddleware`, `CSRFMiddleware`, `SessionMiddleware`,
+`EnrollmentGuardMiddleware` and `MaintenanceBadgeCountMiddleware`; `uat_basic_auth` and
+`setup_guard` are function-style layers Starlette wraps in `BaseHTTPMiddleware`, so they are
+named by their dispatch functions. `tests/arch/test_threat_model_names_every_middleware.py`
+fails when an installed middleware (its class name, or its dispatch name for those two) is not
+named in backticks in this document's prose.
+
 Eleven labeled boundaries (B0–B10), each taken in turn below under a STRIDE
 pass. **S**poofing / **T**ampering / **R**epudiation / **I**nformation
 disclosure / **D**enial of service / **E**levation of privilege — only the
@@ -137,8 +145,8 @@ docstring).
   `BaseHTTPMiddleware`, their dispatch names at indices 1–2
   (that test's last assertion), so removing, reordering or swapping them fails;
   a same-named replacement would still pass.
-  What nothing checks is whether THIS DOCUMENT still enumerates the real
-  middleware stack (see §12 item 6).
+  That THIS DOCUMENT still names every middleware of the real stack is checked by
+  `tests/arch/test_threat_model_names_every_middleware.py` (named, not analysed; see §12 item 6).
 
 ## 3. B2 — Unauthenticated ↔ authenticated (session)
 
@@ -1117,9 +1125,12 @@ watching:
    promotion stays analyst/admin (#51; help copy #285). Not a defect.
 6. The `uat_basic_auth` boundary (§2a) was **entirely absent** from this
    document's first version — found only by the 2026-08-05 full re-audit, not
-   by any per-PR review. Nothing automated enumerates the middleware stack
-   against this doc's boundary list, so a future middleware could go
-   undocumented the same way. §13's cadence is the only control.
+   by any per-PR review. Since 2026-12
+   `tests/arch/test_threat_model_names_every_middleware.py` fails when an installed middleware
+   (its class name, or the dispatch name of a function-style one) is not named in backticks in
+   this document, so a future middleware can no longer go unmentioned the same way. Residual: it
+   checks that each middleware is NAMED, not that its boundary analysis is adequate; §13's
+   cadence remains the only control for that.
 7. **Cross-org 404 access logging (C1 partial, 2026-08-09).** RBAC 403s now log
    (§6/§11), but a cross-org `*_for_org` **404** — the IDOR-probe signal — still
    leaves no request-level trace carrying user identity. A proper fix is a
