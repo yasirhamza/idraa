@@ -240,6 +240,25 @@ _PREVENTION_SUB_FUNCTIONS: frozenset[str] = frozenset(
 # Cause shown for a non-reconstructible scenario that is not the predates-routing case.
 _LEGACY_OR_DRIFT_CAUSE = "legacy/non-V3 snapshot, unit-table drift or non-scalable input"
 
+# #330: causes a data-sheet builder reports when it wrote a labelled fail-loud cell INSTEAD
+# of a formula on a run whose snapshot recomposed cleanly. The Documentation verdict reads
+# them, so FAITHFUL can no longer sit beside a sheet that carries such a cell.
+_EMIT_FAIL_LET_CAUSE = (
+    "the scenario's Monte Carlo formula could not be built "
+    "(a distribution is unsupported or not scalable in Excel)"
+)
+_EMIT_FAIL_WORKED_EXAMPLE_CAUSE = (
+    "the worked example could not be built "
+    "(a scenario distribution is not natively sampleable in Excel)"
+)
+
+
+def _emit_fail_aggregate_cause(n_failed: int) -> str:
+    return (
+        f"{n_failed} scenario(s) passed the re-derivation gate but their "
+        "Monte Carlo formula could not be built"
+    )
+
 
 def run_is_routing_current(composition_provenance: object) -> bool:
     """True iff the stored ``composition_provenance`` is a list holding a dict whose
@@ -439,6 +458,7 @@ def _documentation_lines(
     mc_iterations_max: int | None = None,
     reason: str | None = None,
     partial: bool = False,
+    emit_failures: list[str] | None = None,
 ) -> list[str]:
     """Build the Documentation sheet prose lines (PURE — no writer dependency).
 
@@ -455,13 +475,19 @@ def _documentation_lines(
     are no explicit rows): ``max_n`` (per-run N ceiling,
     ``verification_workbook_max_n``) and ``aggregate_total_max`` (the aggregate
     ΣN ceiling, ``verification_workbook_aggregate_total_max``).
+
+    ``emit_failures`` (#330): causes reported by the data-sheet builders for every
+    labelled fail-loud cell they wrote instead of a formula. Any of them makes the
+    composition verdict DEGRADED even when the snapshot itself recomposed.
     """
     seed = getattr(run, "random_seed", None) if run is not None else None
     seed_txt = str(seed) if seed is not None else "(none — legacy run)"
     n_txt = str(max_n) if max_n is not None else "the configured cap"
     agg_txt = str(aggregate_total_max) if aggregate_total_max is not None else "the configured cap"
     mc_max_txt = f"{mc_iterations_max:,}" if mc_iterations_max is not None else "100,000"
-    comp_result = "FAITHFUL" if reconstructible and not partial else "DEGRADED"
+    comp_result = (
+        "FAITHFUL" if reconstructible and not partial and not emit_failures else "DEGRADED"
+    )
     if partial:
         comp_detail = (
             f"one or more scenarios could not be re-derived ({reason}); they are "
@@ -484,6 +510,16 @@ def _documentation_lines(
             "or the fair_cam unit table drifted since execution); the App residual "
             "value is shown instead of an in-Excel residual MC"
         )
+    if emit_failures:
+        failed = "; ".join(emit_failures)
+        if reconstructible and not partial:
+            comp_detail = (
+                "the control snapshot was re-derived, but a formula could not be built: "
+                f"{failed}; the affected cells show a labelled note instead of a formula, "
+                "so that part of the workbook was NOT re-derived in Excel"
+            )
+        else:
+            comp_detail += f"; in addition, a formula could not be built: {failed}"
 
     lines: list[str] = [
         "Documentation",
@@ -1181,8 +1217,12 @@ def build_single_run_let_sheet(
     mc_iterations: int,
     max_n: int,
     styles: _Styles,
-) -> None:
+) -> list[str]:
     """Lay out the single-run LET-spill MC sheet on an xlsxwriter worksheet.
+
+    Returns the causes of every labelled fail-loud cell written INSTEAD of a formula on a
+    run whose snapshot recomposed (#330); empty when everything built. A non-reconstructible
+    run returns no cause for its LET: that is already the snapshot-level verdict.
 
     VERDICT-FIRST layout (1-based rows). The verdict region is a FIXED 13 rows so
     the offset below it is clean (INPUTS lands at row 15):
@@ -1228,6 +1268,7 @@ def build_single_run_let_sheet(
     inputs_seed_row0 = stat_last_row1 + 1  # one blank row then INPUTS — 0-based 14
 
     # --- Decide LET feasibility up front (drives both regions) ----------------
+    emit_failures: list[str] = []
     if reconstructible and mults is not None:
         try:
             let_formula: str | None = scenario_let_formula(scenario, mults, n)
@@ -1239,6 +1280,7 @@ def build_single_run_let_sheet(
             # degrading this scenario (root-fixed for null SL in
             # scenario_let_formula; this catch backstops the next shape).
             let_formula = None
+            emit_failures.append(_EMIT_FAIL_LET_CAUSE)
     else:
         let_formula = None
 
@@ -1391,7 +1433,8 @@ def build_single_run_let_sheet(
     # the LET spill (column B above). Always emitted (base chain depends on no
     # control composition); falls back to a single note row only if a base
     # distribution is not natively sampleable.
-    _write_worked_example(rows, ws, scenario=scenario, styles=styles)
+    if not _write_worked_example(rows, ws, scenario=scenario, styles=styles):
+        emit_failures.append(_EMIT_FAIL_WORKED_EXAMPLE_CAUSE)
 
     # =========================================================================
     # PASS 2 — verdict region (1-based rows 1-13), written by explicit coordinate
@@ -1517,6 +1560,7 @@ def build_single_run_let_sheet(
     for _c in range(1, 6):
         ws.set_column(_c, _c, 16)
     ws.set_column(6, 12, 12)
+    return emit_failures
 
 
 def _write_let_documentation_sheet(
@@ -1529,6 +1573,7 @@ def _write_let_documentation_sheet(
     mc_iterations_max: int | None = None,
     reason: str | None = None,
     partial: bool = False,
+    emit_failures: list[str] | None = None,
     styles: _Styles,
 ) -> None:
     """Write the Documentation sheet for the LET workbook via xlsxwriter.
@@ -1554,6 +1599,7 @@ def _write_let_documentation_sheet(
             mc_iterations_max=mc_iterations_max,
             reason=reason,
             partial=partial,
+            emit_failures=emit_failures,
         )
     )
 
@@ -2278,7 +2324,7 @@ def build_single_run_let_workbook(run: Any, org: Any, *, base_url: str = "") -> 
     ctrl_ws = wb.add_worksheet("Controls")
     styles = _Styles(wb)
 
-    build_single_run_let_sheet(
+    emit_failures = build_single_run_let_sheet(
         mc_ws,
         run=run,
         org=org,
@@ -2298,6 +2344,7 @@ def build_single_run_let_workbook(run: Any, org: Any, *, base_url: str = "") -> 
         run=run,
         reconstructible=reconstructible,
         reason=reason,
+        emit_failures=emit_failures,
         max_n=max_n,
         aggregate_total_max=settings.verification_workbook_aggregate_total_max,
         mc_iterations_max=settings.mc_iterations_max,
@@ -2476,8 +2523,12 @@ def build_aggregate_let_sheet(
     n_excluded_kcap: int,
     n_excluded_nonrecon: int,
     styles: _Styles,
-) -> None:
+) -> list[str]:
     """Lay out the aggregate LET-spill MC sheet on an xlsxwriter worksheet.
+
+    Returns the causes of every labelled fail-loud cell written INSTEAD of a formula on a
+    scenario that passed the re-derivation gate (#330): one cause naming how many scenarios
+    failed to emit their LET, or an empty list when every gated scenario built.
 
     One LET per reconstructible in-Excel scenario, each at its OWN single-cell
     anchor in column B (each LET generates its own independent RANDARRAY draws),
@@ -2901,6 +2952,7 @@ def build_aggregate_let_sheet(
     ws.set_column(0, 0, 46)
     for _c in range(1, 6):
         ws.set_column(_c, _c, 18)
+    return [_emit_fail_aggregate_cause(n_excluded_emit_fail)] if n_excluded_emit_fail else []
 
 
 def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> bytes:
@@ -2969,7 +3021,7 @@ def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> b
     ctrl_ws = wb.add_worksheet("Controls")
     styles = _Styles(wb)
 
-    build_aggregate_let_sheet(
+    emit_failures = build_aggregate_let_sheet(
         agg_ws,
         run=run,
         org=org,
@@ -3002,6 +3054,7 @@ def build_aggregate_let_workbook(run: Any, org: Any, *, base_url: str = "") -> b
         reconstructible=n_excluded_nonrecon == 0,
         reason=agg_reason,
         partial=n_excluded_nonrecon > 0,
+        emit_failures=emit_failures,
         max_n=max_n,
         aggregate_total_max=aggregate_total_max,
         mc_iterations_max=settings.mc_iterations_max,
