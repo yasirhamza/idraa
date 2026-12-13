@@ -31,8 +31,8 @@ Design (GHSA-46jj-823j-mjj9 finding "B4", see
   hole open. A browser holding only the old cookie behaves exactly like one
   with no cookie (a GET mints the new cookie; an unsafe request gets the
   "cookie missing" 403, and HX requests reload) — a one-time reload for tabs
-  open across the deploy — and a stale ``csrf_token`` cookie is expired on the
-  next non-403 response so it does not linger.
+  open across the deploy — and a stale ``csrf_token`` cookie is expired on any
+  response the route returned (never on this middleware's own CSRF 403s).
 - On unsafe methods (POST/PUT/PATCH/DELETE), the middleware requires the
   cookie value to match EITHER a form field ``_csrf`` OR a header
   ``X-CSRF-Token``, AND to verify under the CURRENT binding. No
@@ -432,7 +432,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             self._set_csrf_cookie(response, token)
         if self._secure_cookie and CSRF_COOKIE_NAME in request.cookies:
             # Secure mode never reads the legacy name (#294) — expire a stale
-            # one so it does not linger. Only on this normal (non-403) path:
+            # one so it does not linger. Only on this route-response path:
             # the cookie-missing 403 must stay Set-Cookie-free (rev 3 Sec-N1).
             response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=True, samesite="strict")
         return response

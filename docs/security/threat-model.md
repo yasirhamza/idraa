@@ -270,7 +270,11 @@ docstring).
   shadowing hole open), so a browser holding only the old cookie is treated as
   having none (a GET mints the new cookie; an unsafe request gets the
   cookie-missing 403 below, and HTMX reloads) — and a stale `csrf_token` cookie
-  is expired on the next non-403 response. Validation requires the cookie present and valid **under
+  the browser sends is expired on every response that came from the route
+  (including a route-level 403 such as an RBAC or step-up refusal), but not on
+  the middleware's own CSRF 403s. That deletion is host-only (no `Domain`), so a
+  `csrf_token` cookie set for a parent domain cannot be removed by it: the
+  deletion is re-sent on each response and that cookie is never read. Validation requires the cookie present and valid **under
   the current binding** and the header-or-form token to
   `hmac.compare_digest`-match it (`csrf.py:396-427`). A cookie that fails the
   current binding is re-minted (every GET after login/logout hands the page a
@@ -1119,8 +1123,8 @@ watching:
 9. **CSRF: pre-login forms share one anon binding (GHSA-46jj-823j-mjj9 B4 residual, 2026-09).**
    `/login`, `/login/mfa`, `/login/passkey/*` and `/setup` bind to the fixed
    anon value, so an attacker-minted anon token is valid there: login CSRF is
-   not prevented by the binding, and those forms rest on SameSite=Strict + the
-   cookie's host-only scoping alone. The cookie rename is done (#294): in prod
+   not prevented on the pre-login forms; they rest on SameSite=Strict + the
+   cookie's host scoping alone. The cookie rename is done (#294): in prod
    the cookie is `__Host-csrf_token`, which blocks subdomain cookie tossing of
    the CSRF cookie; the shared anon binding REMAINS (an anon token is mintable
    by anyone and valid on those forms). Follow-up: optionally bind
