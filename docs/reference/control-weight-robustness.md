@@ -158,6 +158,15 @@ Different functions are independent everywhere else in the ensemble. The trade:
   under the tie, where the two weights partly cancelled; the band of a control
   with both sides can be narrower or wider.
 
+All of this describes the sampled ensemble. An aggregate run that cannot afford the
+minimum number of draws (`weight_ensemble_min_draws`, 32 by default) uses three
+evaluations that move every weight together (`band_endpoint_draws`, §7), so the
+independence above does not reach it. A single-sided control's range is then
+narrower than the sampled band would be when the other side is strong (as little as
+about 0.12× in a toy check) and can be somewhat wider (up to about 1.25×, same toy
+check) when the other side is weak. Whether to change that path is a separate
+question, outside the per-function routing change.
+
 The ensemble draws the prevention-resistance group from a child stream
 (`rng.spawn(1)`, which does not advance the parent), so for a control set with no
 prevention function the output is bit-identical to the output before the change;
@@ -275,7 +284,9 @@ only — it is GIL-bound, not parallel. Wall-clock ≈ (1+K) × the canonical pa
   Shapley cost (capped at the 2M inner limit). Large portfolios whose canonical
   pass saturates the 2M cap get `K_effective ≈ 5` at the default 10M budget —
   `state="insufficient_budget"` and the deterministic band-endpoint envelope
-  is the expected outcome for large-portfolio runs.
+  is the expected outcome for large-portfolio runs. On that envelope every weight
+  moves together, so the two prevention weights are NOT varied independently
+  there (§2, last paragraph of the prevention rationale).
 - Below `weight_ensemble_min_draws` (default 32), no stability verdict is emitted;
   `state="insufficient_budget"` surfaces as "robustness not assessed (K=n)".
 

@@ -37,8 +37,8 @@ the minimum number of draws (32 by default; 11 scenarios of 13 controls already
 cannot) uses three evaluations that move every weight together
 (``band_endpoint_draws``), so R3 does not reach it. A single-sided control's
 range is then narrower than the sampled band would be when the other side is
-strong, and can be slightly wider (up to about 1.2x in a toy check) when the
-other side is weak. Whether to change that path is a separate question, outside
+strong (as little as about 0.12x in a toy check), and can be somewhat wider (up
+to about 1.25x in the same toy check) when the other side is weak. Whether to change that path is a separate question, outside
 the per-function routing change.
 """
 
@@ -336,11 +336,13 @@ def sample_ensemble_draw(
     Sec-I1: guards 0 < w < 1 before logit() and math.isfinite on each draw.
 
     Args:
-        rng: NumPy random generator (caller-owned; mutated in-place). It must
-            carry a fresh ``SeedSequence`` of its own (``np.random.default_rng(seed)`` or a
-            generator built from a spawned sequence does): the
+        rng: NumPy random generator (caller-owned; mutated in-place). The
             prevention-resistance variate comes from ``rng.spawn(1)``, which
-            advances the sequence's child counter but not the bit stream.
+            advances the generator's child counter but not its bit stream, so
+            the parent still consumes exactly three normals per draw. Two
+            calls reproduce each other only from generators in the same state
+            INCLUDING that counter: build the generator fresh from the seed
+            (``np.random.default_rng(seed)``) for each reproducible ensemble.
         sigma: logit-space perturbation width. Defaults to
             settings.weight_band_logit_sigma (0.6). Pass 0.0 for identity.
 

@@ -42,7 +42,11 @@ ROLLBACK RULE (spec §11): the container runs ``alembic upgrade head`` on every 
 revert must KEEP this file. Roll back by reverting the code and chaining a second revision
 onto this one that flags stale every COMPLETED run whose stored ``composition_provenance``
 carries the ``lec_prevention_threat_event`` entry and whose snapshot carries a prevention
-sub-function, with audit reason ``"prevention routed per function rollback"``.
+sub-function, with audit reason ``"prevention routed per function rollback"``. That
+revision reads the marker out of the large ``simulation_results`` JSON: extract it with a
+database-side JSON expression or stream the rows, never ``fetchall()`` on that column. The
+same rollback updates the threat model's list of ``run.flagged_stale`` writers again and
+KEEPS the workbook guard, with its test inverted (old-routing runs become the current ones).
 
 ``run_is_affected``, ``_SUB_FUNCTIONS``, ``CARRIERS_SQL`` and ``CARRIERS_PARAMS`` are
 loaded by path by scripts/sweep_prevention_routing_prod_rows.py, so the pre-deploy sweep

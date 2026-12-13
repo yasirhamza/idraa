@@ -631,8 +631,8 @@ Everything numeric in this section is therefore Idraa's.
   wider than under the tie. An aggregate run that cannot afford the minimum number of
   draws uses three evaluations that move every weight together, so R3 does not reach it:
   there a single-sided control's range is narrower than the sampled band when the other
-  side is strong and can be slightly wider (up to about 1.2×, toy check) when the other
-  side is weak. For a control set with no prevention function the ensemble output is
+  side is strong (as little as about 0.12×, toy check) and can be somewhat wider (up to
+  about 1.25×, toy check) when the other side is weak. For a control set with no prevention function the ensemble output is
   bit-identical to the output before the change (the new draw comes from a child stream).
   Full text: `control-weight-robustness.md` §2.
 - **Old runs.** No stored run JSON is rewritten. The verification workbook recomposes
