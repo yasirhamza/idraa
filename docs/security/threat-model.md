@@ -972,8 +972,10 @@ own rate-limit-then-audit choke point
 raw email — `routes/users.py` invite and `routes/setup.py` first admin — were
 fixed in 2026-09 (advisory C4) and an AST guard,
 `tests/unit/test_audit_email_never_raw.py`, now fails on any email-keyed
-`changes=` literal not passed through `redact_email` — a tripwire: it does not
-see a `changes` dict assembled in a variable first). **Accepted residual:**
+`changes=` payload not passed through `redact_email`, whether a literal at the call or a bare
+name built in the same function (an assignment, `name[...] = ...`, `name.update(...)`,
+`dict(...)`) — a tripwire: it does not see a dict built in another function, received as
+a parameter or passed through a helper). **Accepted residual:**
 user-create rows written BEFORE the C4 fix still hold the raw email — including
 for users since hard-deleted, whose own `user.delete` row is redacted, so the
 old create row is then the only place the address survives. They are not
