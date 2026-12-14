@@ -40,7 +40,21 @@ os.environ.setdefault("ENVIRONMENT", "test")
 # Guarded by tests/unit/test_config_environment_guard.py::
 # test_quantile_fit_budget_raised_in_test_env — do not remove one without
 # the other.
-os.environ.setdefault("QUANTILE_FIT_WALL_CLOCK_MS", "5000")
+os.environ.setdefault("QUANTILE_FIT_WALL_CLOCK_MS", "30000")
+
+# Same treatment for the AGGREGATE finalize budget (prod default 5000ms,
+# ``Settings.finalize_wall_clock_ms``), which is also a real-time deadline:
+# ``process_sme_estimates`` checks it before every per-SME fit. With the
+# machine oversubscribed (pre-push gate under ``-n auto`` beside other heavy
+# processes) one ~55 ms truncated-normal fit stretched past 5 s, so the two
+# multi-SME vuln tests -- the only ones whose check runs AFTER a slow fit --
+# failed with ``FinalizeBudgetExceededError`` / a 422. Those tests verify
+# pooling and persistence, not latency. The per-fit value above was raised
+# from 5000 at the same time: a single fit near 5 s was observed in the
+# reproduction, so the old per-fit budget was the next deadline to trip.
+# Guarded by tests/unit/test_config_environment_guard.py::
+# test_finalize_aggregate_budget_raised_in_test_env.
+os.environ.setdefault("FINALIZE_WALL_CLOCK_MS", "120000")
 
 import pytest
 import pytest_asyncio
