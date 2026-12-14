@@ -6,14 +6,19 @@ The CBOM is a hand-maintained CycloneDX document. These tests keep it true:
 * its internal references resolve;
 * every library version it names is the version pinned in ``uv.lock``;
 * every file it cites as evidence exists;
-* every file under ``src/idraa`` that imports a cryptographic module is cited.
+* every file under ``src/idraa`` that imports a cryptographic module, or names
+  one of a few cryptographic standard-library functions, is cited.
 
-The last check is the one that fails when a new cryptographic call site lands:
-add the use to the CBOM (see docs/security/threat-model.md, "Cryptography
-inventory") and the test goes green again.
+What the last check catches: a NEW FILE that starts using cryptography. Add the
+use to the CBOM (see docs/security/threat-model.md, "Cryptography inventory")
+and the test goes green again. What it does not catch: a new cryptographic call
+inside a file the CBOM already cites, cryptography reached through a library
+that is not on the list below, and a dynamic import. Those rest on review.
 
-No CycloneDX library is used here on purpose (no new dependency). Full schema
-validation is a documented manual step with the official validator.
+Schema validation uses cyclonedx-python-lib when the development environment
+has it (it is there today as a dependency of another tool, not declared by this
+project); without it that one test is skipped and the manual validation step in
+the threat model applies.
 """
 
 from __future__ import annotations
@@ -24,13 +29,17 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CBOM_PATH = REPO_ROOT / "docs" / "security" / "cbom.cdx.json"
 SCAN_ROOT = REPO_ROOT / "src" / "idraa"
 
 # The scan rule, in full: a Python file under src/idraa is a cryptographic call
 # site if it imports (``import x`` or ``from x import ...``) a module whose
-# top-level name is in this set. Nothing cleverer than that.
+# top-level name is in CRYPTO_MODULES, or a dotted module in
+# CRYPTO_DOTTED_MODULES, or if it mentions one of CRYPTO_NAMES as a bare name or
+# an attribute (``os.urandom``, ``uuid.uuid5``). Nothing cleverer than that.
 CRYPTO_MODULES = frozenset(
     {
         # standard library
@@ -58,11 +67,22 @@ CRYPTO_MODULES = frozenset(
         "requests",
         "aiohttp",
         "urllib3",
+        # database drivers imported directly (today the driver is chosen by the DSN)
+        "asyncpg",
+        "psycopg",
+        "psycopg2",
     }
 )
 # ``urllib`` is matched by its submodule so that ``urllib.parse`` (URL string
 # handling, no network) does not count.
-CRYPTO_DOTTED_MODULES = frozenset({"urllib.request"})
+# The other two are library features with cryptography inside that the
+# application does not use today.
+CRYPTO_DOTTED_MODULES = frozenset(
+    {"urllib.request", "reportlab.lib.pdfencrypt", "starlette.middleware.sessions"}
+)
+# Standard-library functions that are cryptographic but live in modules too
+# general to list above (``os``, ``random``, ``uuid``).
+CRYPTO_NAMES = frozenset({"urandom", "SystemRandom", "uuid5", "uuid3"})
 
 # Library components that are not uv.lock packages, with the reason.
 NOT_IN_UV_LOCK = {
@@ -92,6 +112,10 @@ def _evidence_locations(bom: dict[str, Any]) -> set[str]:
 def _imports_crypto(path: Path) -> bool:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in CRYPTO_NAMES:
+            return True
+        if isinstance(node, ast.Name) and node.id in CRYPTO_NAMES:
+            return True
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
@@ -113,6 +137,17 @@ def test_cbom_is_cyclonedx_1_7() -> None:
     assert bom["specVersion"] == "1.7"
     assert bom["serialNumber"].startswith("urn:uuid:")
     assert bom["metadata"]["component"]["bom-ref"] == "app:idraa"
+
+
+def test_cbom_validates_against_the_cyclonedx_schema() -> None:
+    pytest.importorskip("cyclonedx", reason="cyclonedx-python-lib is not installed")
+    from cyclonedx.schema import SchemaVersion
+    from cyclonedx.validation.json import JsonStrictValidator
+
+    error = JsonStrictValidator(SchemaVersion.V1_7).validate_str(
+        CBOM_PATH.read_text(encoding="utf-8")
+    )
+    assert error is None, str(error)[:2000]
 
 
 def test_bom_refs_are_unique() -> None:
@@ -171,7 +206,7 @@ def test_library_versions_match_uv_lock() -> None:
         )
         assert library["purl"] == f"pkg:pypi/{name}@{locked[name]}"
         checked += 1
-    assert checked >= 6
+    assert checked >= 8
 
 
 def test_evidence_paths_exist() -> None:
@@ -189,6 +224,7 @@ def test_every_crypto_importing_source_file_is_in_the_cbom() -> None:
     # The scan must be finding the known call sites, or it is not scanning.
     assert "src/idraa/middleware/csrf.py" in found
     assert "src/idraa/services/mfa_crypto.py" in found
+    assert "src/idraa/services/wizard_finalize.py" in found  # found by name (uuid5)
     uncited = [p for p in found if p not in cited]
     assert uncited == [], (
         "These files import a cryptographic module but docs/security/cbom.cdx.json does not "
@@ -196,14 +232,28 @@ def test_every_crypto_importing_source_file_is_in_the_cbom() -> None:
     )
 
 
-def test_quantum_vulnerable_assets_are_the_passkey_signature_algorithms() -> None:
-    """Pins the summary table in the threat model to the CBOM."""
-    vulnerable = sorted(
-        c["bom-ref"]
-        for c in _components(_bom())
-        if c.get("cryptoProperties", {})
-        .get("algorithmProperties", {})
-        .get("nistQuantumSecurityLevel")
-        == 0
-    )
-    assert vulnerable == ["alg:ecdsa-p256-sha256", "alg:ed25519", "alg:rsassa-pkcs1-sha256"]
+def test_level_zero_assets_match_the_threat_model_summary() -> None:
+    """Pins the summary in the threat model (section 11a) to the CBOM.
+
+    Level 0 public-key algorithms are the quantum-vulnerable ones. The two
+    level 0 digests are classically weak and in non-security use only.
+    """
+    public_key: list[str] = []
+    digests: list[str] = []
+    for component in _components(_bom()):
+        algorithm = component.get("cryptoProperties", {}).get("algorithmProperties", {})
+        if algorithm.get("nistQuantumSecurityLevel") != 0:
+            continue
+        if algorithm["primitive"] in ("signature", "pke", "kem", "key-agree"):
+            public_key.append(component["bom-ref"])
+        else:
+            digests.append(component["bom-ref"])
+            assert algorithm["primitive"] == "hash", component["bom-ref"]
+            usage = {p["name"]: p["value"] for p in component["properties"]}["idraa:cbom:usage"]
+            assert usage.startswith("non-security"), component["bom-ref"]
+    assert sorted(public_key) == [
+        "alg:ecdsa-p256-sha256",
+        "alg:ed25519",
+        "alg:rsassa-pkcs1-sha256",
+    ]
+    assert sorted(digests) == ["alg:md5", "alg:sha1"]

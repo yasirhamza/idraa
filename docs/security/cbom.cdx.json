@@ -17,7 +17,7 @@
           "type": "application",
           "name": "cyclonedx-python-lib",
           "version": "11.14.0",
-          "description": "JSON schema validation of this document (CycloneDX 1.7, strict)"
+          "description": "JSON schema validation of this document (CycloneDX 1.7, strict); version 11.11.0 from the development environment gave the same result and is what tests/unit/test_cbom.py uses"
         },
         {
           "type": "application",
@@ -54,7 +54,7 @@
       "type": "application",
       "bom-ref": "app:idraa",
       "name": "idraa",
-      "description": "Idraa web application (src/idraa) with its first-party fair_cam engine, as built from this repository. Deployment-agnostic: no hosting, TLS-termination or operator key material is described here."
+      "description": "Idraa web application (src/idraa) with its first-party fair_cam engine, as built from this repository, plus the cryptography in its developer scripts, container build and CI definitions. Deployment-agnostic: no hosting, TLS-termination or operator key material is described here."
     },
     "properties": [
       {
@@ -67,11 +67,11 @@
       },
       {
         "name": "idraa:cbom:security-level-convention",
-        "value": "classicalSecurityLevel in bits. nistQuantumSecurityLevel: 0 for public-key algorithms a cryptographically relevant quantum computer breaks; keyed symmetric constructions by key-search equivalence (128-bit 1, 192-bit 3, 256-bit 5; 160-bit rated 1); unkeyed digests by collision search (SHA-256 2, SHA-384 4). Levels describe the algorithm and parameter set, not the entropy of operator- or user-chosen inputs."
+        "value": "classicalSecurityLevel in bits. nistQuantumSecurityLevel: 0 for public-key algorithms a cryptographically relevant quantum computer breaks; keyed symmetric constructions by key-search equivalence (128-bit 1, 192-bit 3, 256-bit 5; 160-bit rated 1); password hashes and key-derivation functions by search of their output length, on the same scale; unkeyed digests by collision search (SHA-256 2, SHA-384 4; MD5 and unkeyed SHA-1 meet no category and are rated 0 with no classical level asserted). Levels describe the algorithm and parameter set, not the entropy of operator- or user-chosen inputs."
       },
       {
         "name": "idraa:cbom:excluded",
-        "value": "random.Random and numpy generators in the simulation engine (statistical, not cryptographic); uuid4 used as a row identifier; cookie attributes and security headers (not cryptographic assets)"
+        "value": "random.Random and numpy generators in the simulation engine (statistical, not cryptographic); uuid4 used as a row identifier; cookie attributes and security headers (not cryptographic assets); zlib/zip compression and checksums; HTTP clients in scripts that only reach a local test server"
       }
     ]
   },
@@ -167,6 +167,22 @@
       "purl": "pkg:pypi/pyopenssl@26.4.0"
     },
     {
+      "type": "library",
+      "bom-ref": "lib:asyncpg",
+      "name": "asyncpg",
+      "version": "0.31.0",
+      "description": "PostgreSQL driver, selected by a postgresql+asyncpg DATABASE_URL rather than by an import in application code. Implements the wire protocol's password authentication and its optional TLS.",
+      "purl": "pkg:pypi/asyncpg@0.31.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:reportlab",
+      "name": "reportlab",
+      "version": "5.0.1",
+      "description": "PDF generation. Computes the PDF file identifier with MD5; the application uses none of its PDF encryption features.",
+      "purl": "pkg:pypi/reportlab@5.0.1"
+    },
+    {
       "type": "cryptographic-asset",
       "bom-ref": "alg:argon2id",
       "name": "Argon2id-65536-3-4-16-0-0-32",
@@ -250,6 +266,11 @@
             "location": "src/idraa/middleware/csrf.py",
             "symbol": "derive_csrf_key",
             "additionalContext": "single HMAC-SHA256 call over a fixed info string, used as key separation"
+          },
+          {
+            "location": "src/idraa/db.py",
+            "symbol": "get_engine",
+            "additionalContext": "inside asyncpg: SCRAM-SHA-256 client and server proofs (only with a PostgreSQL DATABASE_URL)"
           },
           {
             "location": "src/idraa/services/mfa_crypto.py",
@@ -553,6 +574,15 @@
           {
             "location": ".github/workflows/ci.yml",
             "additionalContext": "sha256sum check of a downloaded CI tool"
+          },
+          {
+            "location": "Dockerfile",
+            "additionalContext": "base image pinned by sha256 digest"
+          },
+          {
+            "location": "src/idraa/db.py",
+            "symbol": "get_engine",
+            "additionalContext": "inside asyncpg: SCRAM-SHA-256 stored key (only with a PostgreSQL DATABASE_URL)"
           }
         ]
       },
@@ -744,6 +774,139 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "alg:sha1",
+      "name": "SHA-1",
+      "description": "Unkeyed SHA-1 as an identifier function (UUID version 5, git object ids). No security property of the application rests on it. The keyed SHA-1 uses are alg:hmac-sha1 and alg:sha1-django-concat.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "SHA-1",
+          "parameterSetIdentifier": "160-bit output, unkeyed",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/models/threat_community.py",
+            "symbol": "canonical_threat_community_id",
+            "additionalContext": "uuid.uuid5: deterministic identifier from a slug"
+          },
+          {
+            "location": "src/idraa/services/wizard_finalize.py",
+            "additionalContext": "uuid5: deterministic identifier for a free-text name"
+          },
+          {
+            "location": ".github/workflows/ci.yml",
+            "additionalContext": "actions pinned by git commit id"
+          },
+          {
+            "location": ".github/workflows/dependency-review.yml",
+            "additionalContext": "actions pinned by git commit id"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "non-security (identifier derivation)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:md5",
+      "name": "MD5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "MD5",
+          "parameterSetIdentifier": "128-bit output",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/pdf_report.py",
+            "additionalContext": "inside reportlab: PDF file identifier (/ID), hashlib.md5(usedforsecurity=False)"
+          },
+          {
+            "location": "src/idraa/db.py",
+            "symbol": "get_engine",
+            "additionalContext": "inside asyncpg: the legacy MD5 password method, used only if the database server requests it; see proto:postgres-wire"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "non-security (PDF file identifier); the database authentication method is chosen by the server"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "library behaviour (reportlab, asyncpg)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:pbkdf2-hmac-sha256",
+      "name": "PBKDF2-HMAC-SHA256 (SCRAM-SHA-256)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "PBKDF2",
+          "parameterSetIdentifier": "HMAC-SHA-256, 256-bit output, iterations chosen by the server",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/db.py",
+            "symbol": "get_engine",
+            "additionalContext": "inside asyncpg: SCRAM-SHA-256 salted password (RFC 5802 Hi); salt and iteration count are sent by the database server"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security (only with a PostgreSQL DATABASE_URL)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "alg:os-csprng",
       "name": "Operating-system CSPRNG (os.urandom via secrets / SystemRandom)",
       "description": "Kernel entropy source reached through the Python standard library. The algorithm behind it is platform-specific, so no security level is asserted here.",
@@ -792,6 +955,10 @@
             "location": "src/idraa/services/auth.py",
             "symbol": "hash_password, create_session",
             "additionalContext": "Argon2 salt from passlib's SystemRandom; session id from uuid.uuid4 (os.urandom)"
+          },
+          {
+            "location": "security/dast/seed.py",
+            "additionalContext": "secrets.token_urlsafe(16): throwaway admin password for the local DAST harness"
           }
         ]
       },
@@ -910,7 +1077,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "proto:tls-client",
       "name": "TLS client (developer build tasks)",
-      "description": "The only outbound TLS in the application package, and only in developer build tasks. Protocol version, key exchange and cipher suite are negotiated by the interpreter's OpenSSL at run time and are not configured by the application. The running web application makes no outbound HTTP(S) requests and terminates no TLS itself.",
+      "description": "Outbound HTTPS from developer build tasks and one optional developer script. Protocol version, key exchange and cipher suite are negotiated by the interpreter's OpenSSL at run time and are not configured by the application. The running web application makes no outbound HTTP(S) request and terminates no TLS itself; its only possible outbound connection is the database (proto:postgres-wire).",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -928,6 +1095,10 @@
             "location": "src/idraa/tasks/vendor_sync.py",
             "symbol": "_download",
             "additionalContext": "urllib.request.urlopen of an https CDN URL; default SSL context"
+          },
+          {
+            "location": "scripts/curation_check/judges/jev.py",
+            "additionalContext": "HTTPS client to an external API in an optional developer script; no verification override passed"
           }
         ]
       },
@@ -935,6 +1106,61 @@
         {
           "name": "idraa:cbom:usage",
           "value": "developer tooling"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto:postgres-wire",
+      "name": "PostgreSQL wire protocol client (asyncpg)",
+      "description": "Database connection when the operator configures PostgreSQL. Password authentication uses the method the server requests: SCRAM-SHA-256, or the legacy MD5 method. Whether the connection uses TLS, and how the server certificate is checked, is set by the operator through the DATABASE_URL parameters and the driver's environment variables; that configuration belongs to the deployment inventory.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "3.0",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:pbkdf2-hmac-sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:md5"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/db.py",
+            "symbol": "get_engine",
+            "additionalContext": "create_async_engine(settings.database_url); no connect_args, so the application passes no TLS or authentication settings of its own"
+          },
+          {
+            "location": "src/idraa/config.py",
+            "symbol": "Settings.database_url",
+            "additionalContext": "default is a local SQLite file (no network); PostgreSQL is selected by the operator's DSN"
+          },
+          {
+            "location": "docker-compose.yml",
+            "additionalContext": "example postgresql+asyncpg DSN"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security (only with a PostgreSQL DATABASE_URL)"
         }
       ]
     },
@@ -959,7 +1185,7 @@
           {
             "location": "src/idraa/config.py",
             "symbol": "Settings.session_secret, _check_secret_hardening",
-            "additionalContext": "minimum 16 characters; minimum 32 and non-default in prod"
+            "additionalContext": "minimum 16 characters; the built-in default is refused outside the test environment; minimum 32 in prod"
           },
           {
             "location": "src/idraa/services/auth.py",
@@ -1109,6 +1335,10 @@
             {
               "type": "secretKey",
               "ref": "mat:mfa-encryption-key"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:session-secret"
             }
           ]
         }
@@ -1670,6 +1900,8 @@
         "lib:itsdangerous",
         "lib:pyotp",
         "lib:webauthn",
+        "lib:asyncpg",
+        "lib:reportlab",
         "alg:argon2id",
         "alg:hmac-sha256",
         "alg:hmac-sha1",
@@ -1682,10 +1914,14 @@
         "alg:ed25519",
         "alg:ecdsa-p256-sha256",
         "alg:rsassa-pkcs1-sha256",
+        "alg:sha1",
+        "alg:md5",
+        "alg:pbkdf2-hmac-sha256",
         "alg:os-csprng",
         "proto:webauthn",
         "proto:totp",
-        "proto:tls-client"
+        "proto:tls-client",
+        "proto:postgres-wire"
       ]
     },
     {
@@ -1696,7 +1932,38 @@
         "alg:hmac-sha256",
         "alg:hmac-sha1",
         "alg:os-csprng",
+        "alg:sha1",
+        "alg:md5",
         "proto:tls-client"
+      ]
+    },
+    {
+      "ref": "lib:asyncpg",
+      "dependsOn": [
+        "lib:cpython-stdlib",
+        "alg:hmac-sha256",
+        "alg:sha256",
+        "alg:md5"
+      ],
+      "provides": [
+        "proto:postgres-wire",
+        "alg:pbkdf2-hmac-sha256"
+      ]
+    },
+    {
+      "ref": "lib:reportlab",
+      "dependsOn": [
+        "lib:cpython-stdlib",
+        "alg:md5"
+      ]
+    },
+    {
+      "ref": "proto:postgres-wire",
+      "dependsOn": [
+        "alg:pbkdf2-hmac-sha256",
+        "alg:hmac-sha256",
+        "alg:sha256",
+        "alg:md5"
       ]
     },
     {

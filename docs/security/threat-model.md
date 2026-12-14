@@ -1139,17 +1139,23 @@ the libraries that implement them at the versions pinned in `uv.lock`, `provides
 `dependsOn` links between them, and the source files where each is used.
 
 **Scope.** The file describes the software: what `src/idraa` and its pinned libraries do,
-whatever the deployment. It records classes of key material (type, size, how derived and
+whatever the deployment, plus the cryptography in the developer scripts, the container build
+and the CI definitions. It records classes of key material (type, size, how derived and
 where stored), never a value. Operator- and vendor-controlled cryptography (TLS at the edge,
-certificates, platform tunnels, operator API tokens) depends on where the application is
-hosted and is kept by the operator as a separate deployment inventory outside this
-repository. The application itself terminates no TLS and makes no outbound HTTP(S) request
-at run time; the only TLS client use is two developer build tasks.
+certificates, platform tunnels, operator API tokens, and the TLS settings of a PostgreSQL
+connection) depends on where and how the application is hosted and is kept by the operator
+as a separate deployment inventory outside this repository. The application itself
+terminates no TLS and makes no outbound HTTP(S) request at run time. Its only possible
+outbound connection is the database, when the operator configures PostgreSQL; the driver
+then authenticates with the method the server requests, and uses TLS as the operator's
+`DATABASE_URL` says.
 
 **Not in the inventory, on purpose.** `random.Random` in `src/idraa/services/shapley.py` and
 the numpy generators in `fair_cam` are statistical samplers, not cryptography. `uuid4` used as
 a row identifier is not listed (the session identifier is). Cookie attributes and security
-headers are not cryptographic assets; the boundary sections cover them.
+headers are not cryptographic assets; the boundary sections cover them. Compression and
+archive checksums are not listed, nor are HTTP clients in scripts that only reach a local
+test server.
 
 **Method.** Each entry was derived by reading the call site, and each library default by
 reading or calling the installed version (for example the password-hash parameters come from
@@ -1160,24 +1166,29 @@ against the CycloneDX 1.7 JSON schema with `cyclonedx-python-lib` (strict valida
 cross-checked with `semgrep` (registry Python and security-audit rule packs), `bandit`
 (cryptography, randomness, TLS and urlopen tests) and `cbomkit-theia` (certificate, key,
 secret and OpenSSL-configuration files in the tracked tree). Tool versions are in the file's
-`metadata.tools`. The scanners reported no cryptographic asset the manual inventory lacks:
-their findings were the two `urlopen` build tasks (in the inventory as the TLS client) and
-the statistical sampler excluded above.
+`metadata.tools`. The scanners reported two `urlopen` build tasks (in the inventory as the
+TLS client) and the statistical sampler excluded above, and nothing else cryptographic. They
+are vulnerability and file scanners, not inventory tools: the uses that reach cryptography
+through a library (the database driver, the PDF library, name-based UUIDs) were found by
+review, not by them.
 
-**Kept true by** `tests/unit/test_cbom.py`: the file parses as CycloneDX 1.7, its references
-resolve, every library version equals the `uv.lock` pin, every cited file exists, and every
-file under `src/idraa` that imports a cryptographic module is cited. A new cryptographic call
-site, or a version bump of a cryptographic library, fails that test until the inventory is
-reviewed and updated. Re-validate against the schema after any edit:
+**Kept true by** `tests/unit/test_cbom.py`: the file validates against the CycloneDX 1.7
+schema, its references resolve, every library it lists is at the `uv.lock` version, every
+cited file exists, and every file under `src/idraa` that imports a listed cryptographic
+module (or names one of a few cryptographic standard-library functions) is cited. So a new
+file that starts using cryptography, or a version change of a listed library, fails that
+test until the inventory is reviewed and updated. The test does not see a new cryptographic
+call inside a file that is already cited, cryptography reached through a library that is not
+on its list, or a dynamic import; those rest on review under §13. To validate by hand after
+an edit, from the repository root:
 
 ```
-python -m venv /tmp/cbom-venv && /tmp/cbom-venv/bin/pip install 'cyclonedx-python-lib[json-validation]'
-/tmp/cbom-venv/bin/python -c "import sys; from cyclonedx.schema import SchemaVersion; from cyclonedx.validation.json import JsonStrictValidator; sys.exit(str(e) if (e := JsonStrictValidator(SchemaVersion.V1_7).validate_str(open('docs/security/cbom.cdx.json').read())) else 0)"
+uv run python -c "import sys; from cyclonedx.schema import SchemaVersion; from cyclonedx.validation.json import JsonStrictValidator; e = JsonStrictValidator(SchemaVersion.V1_7).validate_str(open('docs/security/cbom.cdx.json').read()); sys.exit(str(e)[:2000] if e else 0)"
 ```
 
 **Quantum-vulnerable assets.** The file marks these with a `nistQuantumSecurityLevel` of 0 (its
-convention for the level of every other algorithm is stated in `metadata.properties`). In
-application code they are the passkey signature algorithms and nothing else:
+convention for the level of every other algorithm is stated in `metadata.properties`). The
+public-key algorithms at level 0 are the passkey signature algorithms and nothing else:
 
 | Asset (`bom-ref`) | Algorithm | Where | Why it is in use |
 |---|---|---|---|
@@ -1186,10 +1197,16 @@ application code they are the passkey signature algorithms and nothing else:
 | `alg:rsassa-pkcs1-sha256` | RSASSA-PKCS1-v1_5 with SHA-256 (COSE -257) | same | same |
 
 These verify authentication signatures at the moment of login; no stored ciphertext or
-long-lived confidentiality depends on them. Everything else in the inventory is symmetric or
-hash-based: Argon2id, HMAC-SHA256, HMAC-SHA1 (signed cookies and TOTP, by library default),
-HKDF-SHA256, Fernet (AES-128-CBC with HMAC-SHA256) and SHA-256 / SHA-384 digests. The
-application implements no key exchange and no public-key encryption.
+long-lived confidentiality depends on them. The application implements no key exchange and
+no public-key encryption. Everything else in the inventory is symmetric or hash-based:
+Argon2id, HMAC-SHA256, HMAC-SHA1 (signed cookies and TOTP, by library default), HKDF-SHA256,
+Fernet (AES-128-CBC with HMAC-SHA256), SHA-256 / SHA-384 digests and, with PostgreSQL, the
+driver's SCRAM-SHA-256.
+
+Two digests are also at level 0, for a different reason: they are classically weak, and no
+security property rests on them. `alg:md5` is the PDF library's file identifier (and the
+database driver's legacy password method, used only if a PostgreSQL server asks for it).
+`alg:sha1` is unkeyed SHA-1 in name-based UUIDs and git commit ids.
 
 ## 12. Known gaps / follow-ups
 
@@ -1347,7 +1364,8 @@ doc's own prose. Findings are then applied as one consolidated pass.
 **Cryptography inventory (§11a).** Re-derive `docs/security/cbom.cdx.json` from the code, and
 ask the operator to refresh the deployment inventory, after any change to a cryptographic
 library (added, removed or version-bumped) or to a cryptographic call site (its drift test
-fails on both), and whenever the published post-quantum transition dates change: NIST IR 8547,
+catches a version change of a listed library and a new file that uses cryptography, not a
+change inside a file already cited), and whenever the published post-quantum transition dates change: NIST IR 8547,
 the CA/Browser Forum's certificate requirements, or the browsers' and authenticators' support
 for post-quantum signature and key-exchange algorithms.
 
