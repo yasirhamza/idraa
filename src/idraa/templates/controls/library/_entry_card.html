@@ -51,7 +51,7 @@
              the placeholder 0.7/0.8/0.8 for measured effectiveness (spec §4.1
              "reference — adjust for your org"). #}
           <p class="text-xs text-ink-2 mt-2 mb-1">
-            FAIR-CAM reference defaults — adjust after adopting.
+            Library starting values — confirm or replace after adding.
           </p>
           <div class="badges flex flex-wrap gap-1">
             {% for a in assignments %}
@@ -61,7 +61,7 @@
                  overflows and overlaps the next pill — let the pill grow to fit
                  its content instead. #}
               <span class="badge badge-sm badge-secondary badge-outline h-auto py-0.5 leading-tight whitespace-normal text-left"
-                    title="Reference (default) effectiveness — adjust for your org. Coverage {{ '%.0f' | format((a.coverage_default or 0) * 100) }}% · reliability {{ '%.0f' | format((a.reliability_default or 0) * 100) }}%">
+                    title="Library starting values, not your organization&rsquo;s figures. Confirm or replace each one after adding. Coverage {{ '%.0f' | format((a.coverage_default or 0) * 100) }}% · reliability {{ '%.0f' | format((a.reliability_default or 0) * 100) }}%">
                 {{ a.sub_function.value | replace("_", " ") | title }}
                 {% if a.capability_default is not none %}
                   · ref. {{ '%.0f' | format(a.capability_default * 100) }}%

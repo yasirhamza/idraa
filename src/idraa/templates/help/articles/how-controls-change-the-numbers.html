@@ -51,9 +51,36 @@
   </section>
 </div>
 
+<h2 class="text-h3 text-ink-1 mt-6 mb-2" id="what-to-enter">What to enter for capability, coverage and reliability</h2>
+<p class="text-body text-ink-2 mb-2">
+  Each assignment on the control form takes three numbers:
+</p>
+<ul class="list-disc pl-5 text-body text-ink-2 mb-3 space-y-1">
+  <li><strong>Capability:</strong> how well the control does this job when it is working.</li>
+  <li><strong>Coverage:</strong> the share of in-scope assets it is deployed on.</li>
+  <li><strong>Reliability:</strong> the share of time it is working, on its own. Estimate it as
+    if no Variance Management or Decision Support control were supporting it. Enter those
+    controls separately and Idraa adds their effect. For a Variance Management or Decision
+    Support function, enter how consistently that activity itself is carried out.</li>
+</ul>
+<p class="text-body text-ink-2 mb-3">
+  Endpoint protection that works 80% of the time by itself: enter 0.80. If a
+  configuration-monitoring control (Variance Management) is also in the scenario, Idraa raises
+  that 0.80 for you, to at most 0.90 with the strongest possible management controls. Entering
+  0.90 yourself would count the monitoring twice.
+</p>
+<p class="text-body text-ink-2 mb-3">
+  If the only figure you have was measured in your environment with those management controls
+  already running, it already includes their effect. Enter a lower standalone estimate, or
+  accept that the result will read high.
+</p>
+<p class="text-body text-ink-2 mb-3">
+  Values that come with a control added from the library are starting points, not your
+  organization&rsquo;s figures. Confirm or replace each one on the control form.
+</p>
+
 <p class="text-meta text-ink-2 mt-4">
-  Each assignment also carries a <strong>capability</strong>, <strong>coverage</strong>,
-  and <strong>reliability</strong> value. The three are multiplied together (a time-valued
+  The three values of an assignment are multiplied together (a time-valued
   capability is first converted to a 0&ndash;1 score), and a missing capability
   counts as one half, except for a currency-valued loss reduction, where it
   counts as nothing; see

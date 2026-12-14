@@ -37,6 +37,18 @@
     <a class="btn btn-sm btn-primary" href="/controls/{{ c.id }}/resync">Review &amp; re-sync</a>
   </div>
   {% endif %}
+  {# Library values are starting points, not the organization's figures
+     (owner ruling 2026-12-14). Shown while an adopted control still has an
+     assignment nobody has confirmed (confirmed_by_user_at NULL; saving the
+     edit form confirms every row), and only to roles that can edit. #}
+  {% if c.source.value == "library_derived"
+        and (c.assignments | selectattr("confirmed_by_user_at", "none") | list)
+        and current_user and current_user.role.value in ("analyst", "admin") %}
+  <div class="alert alert-info mb-4" role="status" data-testid="library-starting-values-notice">
+    <p>These values are library starting points. Edit and save to confirm or replace them for your environment.</p>
+    <a class="btn btn-sm btn-outline" href="/controls/{{ c.id }}/edit">Edit</a>
+  </div>
+  {% endif %}
   {% if request.query_params.get("resync_error") == "1" %}
   <div class="alert alert-error mb-4" role="alert">
     <p>Resync could not be applied; no changes were saved.</p>

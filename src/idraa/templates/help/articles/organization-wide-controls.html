@@ -96,10 +96,15 @@
 
 <h2 class="text-h3 text-ink-1 mb-3" id="authoring-reliability">Authoring reliability</h2>
 <p class="text-body text-ink-2 mb-3">
-  A control's authored reliability is its expected reliability <strong>absent</strong> meta uplift
-  (register entry C7). With organization-wide controls that convention now applies by default to
-  every scenario. An estimate taken from observed, in-situ performance already includes that
-  environment, so the uplift counts it twice and the modelled reliability will read high.
+  The reliability you enter for a control is its <strong>standalone</strong> reliability: the
+  share of time it is working on its own, estimated as if no Variance Management or Decision
+  Support control were supporting it. Enter those management and decision-support controls
+  separately and Idraa adds their effect (register entry C7). With organization-wide controls
+  this applies to every scenario, because every scenario receives them. A figure measured in
+  your environment with those controls already running already includes their effect, so
+  entering it would count them twice and the result will read high. See
+  <a class="text-brand hover:underline" href="/help/how-controls-change-the-numbers#what-to-enter">What to enter for capability, coverage and reliability</a>
+  for a worked example.
 </p>
 <p class="text-body text-ink-2 mb-6">
   The meta assignment's <strong>coverage</strong> is the lever for how much of the organization's
