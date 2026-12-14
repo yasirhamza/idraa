@@ -236,7 +236,9 @@ def test_level_zero_assets_match_the_threat_model_summary() -> None:
     """Pins the summary in the threat model (section 11a) to the CBOM.
 
     Level 0 public-key algorithms are the quantum-vulnerable ones. The two
-    level 0 digests are classically weak and in non-security use only.
+    level 0 digests are classically weak; the application's own code puts them
+    to non-security use, and each entry must say so (MD5 also names the one
+    conditional security use that the database server controls).
     """
     public_key: list[str] = []
     digests: list[str] = []

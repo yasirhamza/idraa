@@ -1147,8 +1147,8 @@ connection) depends on where and how the application is hosted and is kept by th
 as a separate deployment inventory outside this repository. The application itself
 terminates no TLS and makes no outbound HTTP(S) request at run time. Its only possible
 outbound connection is the database, when the operator configures PostgreSQL; the driver
-then authenticates with the method the server requests, and uses TLS as the operator's
-`DATABASE_URL` says.
+then authenticates with the method the server requests (SCRAM-SHA-256, MD5 or a cleartext
+password), and uses TLS as the operator's `DATABASE_URL` says.
 
 **Not in the inventory, on purpose.** `random.Random` in `src/idraa/services/shapley.py` and
 the numpy generators in `fair_cam` are statistical samplers, not cryptography. `uuid4` used as
@@ -1203,10 +1203,12 @@ Argon2id, HMAC-SHA256, HMAC-SHA1 (signed cookies and TOTP, by library default), 
 Fernet (AES-128-CBC with HMAC-SHA256), SHA-256 / SHA-384 digests and, with PostgreSQL, the
 driver's SCRAM-SHA-256.
 
-Two digests are also at level 0, for a different reason: they are classically weak, and no
-security property rests on them. `alg:md5` is the PDF library's file identifier (and the
-database driver's legacy password method, used only if a PostgreSQL server asks for it).
-`alg:sha1` is unkeyed SHA-1 in name-based UUIDs and git commit ids.
+Two digests are also at level 0, for a different reason: they are classically weak. No
+security property of the application's own code rests on either. `alg:sha1` is unkeyed SHA-1
+in name-based UUIDs and git commit ids. `alg:md5` is the PDF library's file identifier. MD5
+has one conditional security use, which the operator controls and the inventory marks as
+such: the database driver answers with its legacy MD5 password method if a PostgreSQL server
+asks for it.
 
 ## 12. Known gaps / follow-ups
 
@@ -1363,11 +1365,10 @@ doc's own prose. Findings are then applied as one consolidated pass.
 
 **Cryptography inventory (§11a).** Re-derive `docs/security/cbom.cdx.json` from the code, and
 ask the operator to refresh the deployment inventory, after any change to a cryptographic
-library (added, removed or version-bumped) or to a cryptographic call site (its drift test
-catches a version change of a listed library and a new file that uses cryptography, not a
-change inside a file already cited), and whenever the published post-quantum transition dates change: NIST IR 8547,
+library (added, removed or version-bumped) or to a cryptographic call site, and whenever the published post-quantum transition dates change: NIST IR 8547,
 the CA/Browser Forum's certificate requirements, or the browsers' and authenticators' support
-for post-quantum signature and key-exchange algorithms.
+for post-quantum signature and key-exchange algorithms. The drift test catches only part
+of the first trigger; §11a says which part.
 
 Practical note for re-auditors: the highest-yield check is not "is this
 mechanism still correct" (they usually are) but "did an unrelated edit to a

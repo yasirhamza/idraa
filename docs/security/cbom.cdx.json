@@ -853,13 +853,18 @@
             "location": "src/idraa/db.py",
             "symbol": "get_engine",
             "additionalContext": "inside asyncpg: the legacy MD5 password method, used only if the database server requests it; see proto:postgres-wire"
+          },
+          {
+            "location": "alembic/env.py",
+            "symbol": "run_async_migrations",
+            "additionalContext": "same driver path for migrations"
           }
         ]
       },
       "properties": [
         {
           "name": "idraa:cbom:usage",
-          "value": "non-security (PDF file identifier); the database authentication method is chosen by the server"
+          "value": "non-security (PDF file identifier); security (database password authentication) only if a PostgreSQL server requests the md5 method, which the operator controls"
         },
         {
           "name": "idraa:cbom:parameter-source",
@@ -1113,7 +1118,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "proto:postgres-wire",
       "name": "PostgreSQL wire protocol client (asyncpg)",
-      "description": "Database connection when the operator configures PostgreSQL. Password authentication uses the method the server requests: SCRAM-SHA-256, or the legacy MD5 method. Whether the connection uses TLS, and how the server certificate is checked, is set by the operator through the DATABASE_URL parameters and the driver's environment variables; that configuration belongs to the deployment inventory.",
+      "description": "Database connection when the operator configures PostgreSQL. Password authentication uses the method the server requests: SCRAM-SHA-256, the legacy MD5 method, or a cleartext password. Whether the connection uses TLS, and how the server certificate is checked, is set by the operator through the DATABASE_URL parameters and the driver's environment variables; that configuration belongs to the deployment inventory.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1150,6 +1155,11 @@
             "location": "src/idraa/config.py",
             "symbol": "Settings.database_url",
             "additionalContext": "default is a local SQLite file (no network); PostgreSQL is selected by the operator's DSN"
+          },
+          {
+            "location": "alembic/env.py",
+            "symbol": "run_async_migrations",
+            "additionalContext": "migrations open their own connection from the same DSN, also without connect arguments"
           },
           {
             "location": "docker-compose.yml",
