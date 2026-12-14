@@ -1,8 +1,8 @@
 """Help article `organization-wide-controls` (issue #299, Task 11).
 
 Registry placement + content pins. The needles are the load-bearing wording: the
-Variance Management / Decision Support pairing rules, the absent-from-meta-uplift
-reliability convention (register C7), the no-standalone-reduction reading, and the basis
+Variance Management / Decision Support pairing rules, the standalone-reliability entry
+convention (register C7), the no-standalone-reduction reading, and the basis
 sentence that stops a reader checking fair share against the Monte-Carlo headline.
 """
 
@@ -38,7 +38,11 @@ async def test_article_renders(authed_analyst: tuple[AsyncClient, object]) -> No
         "Variance Management",
         "Decision Support",
         "explicitly",
-        "absent",
+        # The entry convention (register C7): the authored reliability is the control's
+        # standalone figure. Was the needle "absent" ("absent meta uplift") until the
+        # paragraph was rewritten in plain language on 2026-12-14.
+        "<strong>standalone</strong> reliability",
+        "as if no Variance Management or Decision",
         "no standalone reduction",
         "Correcting Misaligned Decisions",
         "unavailable",

@@ -369,12 +369,13 @@ _MAGNITUDE_TARGETS: tuple[str, ...] = ("secondary_loss", "primary_loss")
 # SHAPE is a v3 view-model choice; the DSC contribution to E_meta is a v3
 # PROXY (Standard frames DSC as affecting decisions, §2.2 p.5 / §5 p.30).
 # ANCHOR CONVENTION for the authored input (spec D2, calibration semantics):
-# an assignment's authored `reliability` (r0) is its expected reliability
-# ABSENT co-present meta uplift. Authors estimating from observed in-situ
-# performance (which already includes their VMC/DSC environment) should
-# discount accordingly, or accept the estimate as conservative-high; the
-# residual bias is absorbed into kappa's non-identifiability and surfaces in
-# the reported ranges.
+# an assignment's authored `reliability` (r0) is its STANDALONE reliability:
+# its expected reliability ABSENT co-present meta uplift (register C7, "Entry
+# convention"). Authors estimating from observed in-situ performance (which
+# already includes their VMC/DSC environment) should enter a lower standalone
+# estimate, or accept that the modelled reliability reads high (the uplift is
+# then counted twice; bounded per member by kappa*(1 - r0), register C7
+# "Bound"). kappa itself stays non-identifiable and is reported as ranges.
 # Scope note: meta->meta cascade (a VMC/DSC control raising the reliability of
 # ANOTHER meta control, rather than a Loss Event Control) is NOT modeled here
 # — §2.2 p.5's diagram does not depict meta-on-meta edges, and Slice 2 confines

@@ -208,6 +208,30 @@
   decisions rather than reliability.
 </p>
 <p class="text-body text-ink-2 mb-3">
+  Because the formula adds that support, the reliability you enter for a
+  control is its <strong>standalone</strong> reliability: as if no
+  variance-management or decision-support control were supporting it. FAIR-CAM
+  itself counts upkeep inside reliability (its example is a backup system that
+  is more reliable because it is regularly tested), so asking for the standalone
+  figure is Idraa&rsquo;s authoring convention, not the standard&rsquo;s. A
+  figure measured with those controls already running includes their effect,
+  and Idraa would then count it twice; see
+  <a class="text-brand hover:underline" href="/help/how-controls-change-the-numbers#what-to-enter">What to enter for capability, coverage and reliability</a>.
+</p>
+<p class="text-body text-ink-2 mb-3">
+  The size of that effect is limited for each control function, not for the
+  risk figure. One function&rsquo;s reliability rises by at most half of its
+  headroom: from 0.80 to at most 0.90, a factor of 1.125. Where functions
+  multiply, the factors multiply too. Detection followed by response is the
+  product of three detection functions and the response group, four factors,
+  so at 0.80 its combined effectiveness can rise by up to
+  1.125<sup>4</sup>, about 1.6 times (0.41 to 0.66 when capability and
+  coverage are full). And because
+  decision-support prevention is scored at its single strongest function, one
+  decision-support prevention function entered at full strength is enough to produce the
+  largest uplift.
+</p>
+<p class="text-body text-ink-2 mb-3">
   <strong>Organization-wide controls are an applicability default
   (implementation choice).</strong> FAIR-CAM does not say which loss-event
   controls a variance-management or decision-support control governs.

@@ -21,6 +21,7 @@
 #}
 {% from "macros/unit_aware_inputs.html" import unit_input, unit_label_suffix %}
 {% from "macros/form_field.html" import form_field %}
+{% from "macros/help_trigger.html" import help_trigger %}
 <div class="assignment-row card bg-surface-2 p-4 mb-2 overflow-visible" data-row-index="{{ index }}">
   {# Layout contract: 6-column grid on md+; sub_function takes 2 cols
      (long enum values like ``lec_prev_resistance`` need the room),
@@ -256,9 +257,19 @@
              class="h-10 w-full px-3 rounded-input bg-surface-1 text-ink-1 border border-border-strong focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 font-mono tabular-nums" />
     </div>
 
-    {# Reliability — explicit bounded [0,1] input (same rationale as Coverage). #}
+    {# Reliability — explicit bounded [0,1] input (same rationale as Coverage).
+       The "?" opens the "What to enter" help section: the number is the
+       control's STANDALONE reliability (register C7 entry convention). The
+       trigger sits outside the <label> so clicking it does not focus the
+       input; its own x-data makes it work in the HTMX-swapped row too. #}
     <div>
-      <label for="assignments[{{ index }}][reliability]" class="text-meta text-ink-2">Reliability</label>
+      {# h-6 = the 24px line box of the neighbouring bare labels, so the "?"
+         button does not push this input below Coverage's. #}
+      <div class="flex items-center gap-1 h-6">
+        <label for="assignments[{{ index }}][reliability]" class="text-meta text-ink-2"
+               title="The share of time the control is working, on its own: as if no Variance Management or Decision Support control were supporting it.">Reliability</label>
+        {{ help_trigger('how-controls-change-the-numbers', anchor='what-to-enter') }}
+      </div>
       <input id="assignments[{{ index }}][reliability]"
              name="assignments[{{ index }}][reliability]"
              type="number" inputmode="decimal" min="0" max="1" step="0.01"

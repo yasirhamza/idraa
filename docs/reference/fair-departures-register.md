@@ -696,7 +696,8 @@ Everything numeric in this section is therefore Idraa's.
   subset of present functions; a weaker extra function neither helps nor
   dilutes. Known cost: a max-aggregator overstates `E_dsc` whenever the
   other present functions are weaker, most of all for sparse authoring; the
-  overstatement's effect on risk is bounded by `κ · (1 − r0)` (C7).
+  overstatement's effect on any Loss Event Control's reliability is bounded by
+  `κ · (1 − r0)`, a per-member bound and not a bound on risk (C7 "Bound").
 - **Where.** `fair_cam/risk_engine/group_composition.py` (`precompose_parts`).
 - **Evaluate.** Monotonicity is the property the change exists to restore;
   the negative-Shapley regression from riskflow#453 is the test case.
@@ -713,8 +714,39 @@ Everything numeric in this section is therefore Idraa's.
   are cross-family fusions with no Standard-prescribed operator. The DSC
   contribution is a **proxy**: the Standard frames DSC as improving
   decisions, not reliability. Meta-on-meta uplift is not modelled.
+- **Entry convention.** An assignment's authored reliability `r0` is the
+  control's standalone reliability: its expected reliability with no
+  co-present VMC or DSC control. Analysts estimate VMC and DSC controls
+  separately and the coupling adds their effect. A VMC or DSC assignment's
+  own reliability is how consistently that activity is carried out; it is used
+  as authored (no meta-on-meta uplift), so the double-count concern applies to
+  Loss Event Control assignments only. The Standard's own
+  description of reliability (§2.4.3 p. 7) counts upkeep inside it ("a backup
+  system with regular testing and validation has higher reliability"), so
+  asking for the standalone figure is an Idraa authoring convention, needed
+  because the coupling models that upkeep explicitly. A figure measured in an
+  environment whose VMC/DSC controls are also entered already includes their
+  effect, and the coupling then counts it twice; the overstatement is bounded
+  per member as below.
 - **Class.** ADDED RELATIONSHIP (the form) + CALIBRATION (κ, midpoint by
   symmetry, non-identifiable, perturbed by the ensemble as `meta.kappa`).
+- **Bound.** Per LEC member, `r_eff − r0 ≤ κ·(1 − r0)`: 0.1 absolute at
+  r0 = 0.8, a ratio of 1.125 (the ratio is `1 + κ·E_meta·(1 − r0)/r0`, so it
+  is larger at lower r0: 1.5 at r0 = 0.5). The bound is per member, not on
+  risk. Members multiply through the AND gates, so the ratio compounds: the
+  Detection ∧ Response pair is the product of the three Detection members
+  (Visibility, Monitoring, Recognition; AND) and the Response group value
+  (weak-AND, C5: the mean of its present Event Termination and Resilience
+  members, so one reliability-bearing factor), four factors in all, giving up
+  to 1.125⁴ ≈ 1.60 on the pair's composed effectiveness at r0 = 0.8,
+  E_meta = 1 (0.8⁴ = 0.4096 → 0.9⁴ = 0.6561 at full capability and coverage).
+  The two prevention leaves are OR groups and Response alone is a mean, so
+  each moves by at most the largest single-member ratio; the Loss Reduction
+  currency subtractor is uplifted per assignment by the same ratio. Because
+  `E_dsc = OR(E_dsc_prev, E_dsc_id∧corr)` and `E_dsc_prev` is the `max` of the
+  present DSC prevention functions (C6), one DSC prevention function at full
+  strength (capability × coverage × reliability = 1) sets `E_meta = 1` by
+  itself.
 - **Where.** `fair_cam/models/composition_topology.py`
   (`KAPPA_META_RELIABILITY`), `group_composition.py` (`finalize_composition`).
   A stale docstring in `control_aware.py` still describes the pre-riskflow#439 direct
@@ -736,8 +768,8 @@ Everything numeric in this section is therefore Idraa's.
   control). The coupling form, κ and the C6/C8/C11/C12 operators are unchanged — the
   inheritance decides only **which controls are co-present**, overriding the
   analyst-led applicability default (controls act only where linked) by owner ruling
-  D1/D2 (spec 2026-10-29). The `r0` anchor convention ("reliability absent meta
-  uplift") therefore becomes the default case for every scenario in an organization
+  D1/D2 (spec 2026-10-29). The `r0` entry convention (standalone reliability,
+  C7 "Entry convention") therefore becomes the default case for every scenario in an organization
   with org-wide controls. A variant composes exactly as an explicit link of the same
   rows would: the VMC Identification × Correction pair (C8) forms across all
   co-present controls, inherited or linked, so an Identification-only or
