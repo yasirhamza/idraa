@@ -1365,7 +1365,8 @@ doc's own prose. Findings are then applied as one consolidated pass.
 
 **Cryptography inventory (§11a).** Re-derive `docs/security/cbom.cdx.json` from the code, and
 ask the operator to refresh the deployment inventory, after any change to a cryptographic
-library (added, removed or version-bumped) or to a cryptographic call site, and whenever the published post-quantum transition dates change: NIST IR 8547,
+library (added, removed or version-bumped) or to a cryptographic call site, and whenever
+the published post-quantum transition dates change: NIST IR 8547,
 the CA/Browser Forum's certificate requirements, or the browsers' and authenticators' support
 for post-quantum signature and key-exchange algorithms. The drift test catches only part
 of the first trigger; §11a says which part.

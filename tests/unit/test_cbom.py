@@ -253,6 +253,8 @@ def test_level_zero_assets_match_the_threat_model_summary() -> None:
             assert algorithm["primitive"] == "hash", component["bom-ref"]
             usage = {p["name"]: p["value"] for p in component["properties"]}["idraa:cbom:usage"]
             assert usage.startswith("non-security"), component["bom-ref"]
+            if component["bom-ref"] == "alg:md5":
+                assert "only if a PostgreSQL server requests" in usage
     assert sorted(public_key) == [
         "alg:ecdsa-p256-sha256",
         "alg:ed25519",

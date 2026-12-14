@@ -853,11 +853,6 @@
             "location": "src/idraa/db.py",
             "symbol": "get_engine",
             "additionalContext": "inside asyncpg: the legacy MD5 password method, used only if the database server requests it; see proto:postgres-wire"
-          },
-          {
-            "location": "alembic/env.py",
-            "symbol": "run_async_migrations",
-            "additionalContext": "same driver path for migrations"
           }
         ]
       },
