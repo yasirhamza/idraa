@@ -717,7 +717,10 @@ Everything numeric in this section is therefore Idraa's.
 - **Entry convention.** An assignment's authored reliability `r0` is the
   control's standalone reliability: its expected reliability with no
   co-present VMC or DSC control. Analysts estimate VMC and DSC controls
-  separately and the coupling adds their effect. The Standard's own
+  separately and the coupling adds their effect. A VMC or DSC assignment's
+  own reliability is how consistently that activity is carried out; it is used
+  as authored (no meta-on-meta uplift), so the double-count concern applies to
+  Loss Event Control assignments only. The Standard's own
   description of reliability (§2.4.3 p. 7) counts upkeep inside it ("a backup
   system with regular testing and validation has higher reliability"), so
   asking for the standalone figure is an Idraa authoring convention, needed

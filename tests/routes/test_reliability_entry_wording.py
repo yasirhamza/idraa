@@ -135,7 +135,9 @@ async def test_help_article_has_the_what_to_enter_section(
         _STANDALONE,
         "Endpoint protection that works 80% of the time by itself: enter 0.80.",
         "to at most 0.90 with the strongest possible management controls.",
-        "Entering 0.90 yourself would count the monitoring twice.",
+        "controls that both find and fix drift (for example configuration monitoring together "
+        "with a remediation process) are also in the scenario",
+        "Entering 0.90 yourself would count that upkeep twice.",
         "Enter a lower standalone estimate, or accept that the result will read high.",
     ):
         assert sentence in text, sentence
@@ -241,6 +243,23 @@ async def test_viewer_does_not_see_the_notice(
 ) -> None:
     """A viewer cannot edit, so a notice telling them to edit and save is not shown."""
     client, org_id = authed_viewer
+    entry = await _seed_published_entry(db_session)
+    control = await svc.adopt_from_library(
+        db_session, org_id=org_id, user_id=None, entry_id=entry.id, version=None
+    )
+    await db_session.commit()
+    r = await client.get(f"/controls/{control.id}")
+    assert r.status_code == 200
+    assert "library-starting-values-notice" not in r.text
+    assert _NOTICE not in _flat(r.text)
+
+
+@pytest.mark.asyncio
+async def test_reviewer_does_not_see_the_notice(
+    authed_reviewer: tuple[AsyncClient, uuid.UUID], db_session: AsyncSession
+) -> None:
+    """A reviewer cannot edit either (the edit routes are analyst/admin only)."""
+    client, org_id = authed_reviewer
     entry = await _seed_published_entry(db_session)
     control = await svc.adopt_from_library(
         db_session, org_id=org_id, user_id=None, entry_id=entry.id, version=None
