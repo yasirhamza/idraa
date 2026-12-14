@@ -7,6 +7,7 @@ shape per Spec-2/Spec-23 PR1/PR2 (set-comparison test per Spec-11 PR1).
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,8 +24,11 @@ from fair_cam.quantile_pooling import (
     normal_mixture_to_pert_approx,
 )
 
+from idraa.config import get_settings
+from idraa.services import wizard_finalize
 from idraa.services.wizard_finalize import (
     FinalizationError,
+    FinalizeBudgetExceededError,
     PerFieldsetResult,
     _fit_lognorm_native,
     build_scenario_payload,
@@ -659,3 +663,49 @@ def test_multi_sme_metadata_pins_schema_version_pooling_method_real_weights() ->
     assert sum(meta["weights"]) == pytest.approx(1.0)
     # NOT the pre-mixture hardcoded [1.0] * n_smes (would sum to 3, not 1).
     assert meta["weights"] != [1.0, 1.0, 1.0]
+
+
+def test_aggregate_budget_trips_deterministically_after_first_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The aggregate wall-clock budget is checked before EACH per-SME fit.
+
+    No sleeping, no machine-speed dependence: the module's ``time`` is replaced
+    with a fake clock that reads 0 for the start stamp and the first guard
+    (first fit proceeds) and then jumps 1s per read, past the 100ms budget, so
+    the guard before the second fit must raise.
+    """
+    budget_ms = 100
+    monkeypatch.setattr(
+        wizard_finalize,
+        "get_settings",
+        lambda: get_settings().model_copy(update={"finalize_wall_clock_ms": budget_ms}),
+    )
+    reads = {"n": 0}
+
+    def fake_monotonic_ns() -> int:
+        reads["n"] += 1
+        # read 1 = start stamp, read 2 = guard before fit #1 -> both t=0.
+        return 0 if reads["n"] <= 2 else 1_000_000_000 * (reads["n"] - 2)
+
+    monkeypatch.setattr(wizard_finalize, "time", SimpleNamespace(monotonic_ns=fake_monotonic_ns))
+
+    state = _state_with(
+        {
+            "tef": [
+                {
+                    "sme_id": f"00000000-0000-0000-0000-00000000000{i}",
+                    "low": 1.0 + i,
+                    "high": 10.0,
+                }
+                for i in (1, 2, 3)
+            ],
+            "vuln": [{"sme_id": "00000000-0000-0000-0000-000000000004", "low": 0.1, "high": 0.5}],
+            "pl": [{"sme_id": "00000000-0000-0000-0000-000000000005", "low": 1000, "high": 10000}],
+        }
+    )
+    with pytest.raises(FinalizeBudgetExceededError) as exc:
+        process_sme_estimates(state)
+    assert str(exc.value) == f"Finalize exceeded {budget_ms}ms aggregate budget"
+    # Tripped at the guard before fit #2 (3rd clock read), not before fit #1.
+    assert reads["n"] == 3
