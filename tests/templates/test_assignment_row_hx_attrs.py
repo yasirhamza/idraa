@@ -22,6 +22,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
+from idraa.help_content import help_url
 from idraa.models.enums import SUB_FUNCTION_UNITS, FairCamSubFunction
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "src" / "idraa" / "templates"
@@ -38,6 +39,9 @@ def _render_assignment_row() -> str:
     # The minimal test env doesn't load app.py's globals, so stub a
     # placeholder here — the value isn't exercised by these tests.
     env.globals["sub_function_groups_json"] = []
+    # The row now carries a help trigger beside the Reliability label; its macro
+    # validates the slug and anchor through the `help_url` env global (app.py).
+    env.globals["help_url"] = help_url
     template = env.get_template("controls/_assignment_row.html")
     return template.render(
         index=0,
