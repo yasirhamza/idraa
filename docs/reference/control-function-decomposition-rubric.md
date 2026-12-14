@@ -475,7 +475,7 @@ three effectiveness fields:
 |---|---|---|
 | `capability_default` | Lab studies, MITRE ATT&CK coverage, vendor efficacy data | Often `expert-estimate` (data rare) |
 | `coverage_default` | Deployment benchmarks, CIS deployment tier data | Often `expert-estimate` |
-| `reliability_default` | Operational reliability data, usually thin; a standalone figure per register C7 "Entry convention", so discount in-situ operational data | Usually `expert-estimate` |
+| `reliability_default` | Operational reliability data, usually thin. For a Loss Event Control row, a standalone figure per register C7 "Entry convention", so discount in-situ operational data; a VMC/DSC row is how consistently the activity itself is carried out, used as authored | Usually `expert-estimate` |
 
 One provenance field per value: `{capability,coverage,reliability}_provenance`
 ∈ `{cited, expert-estimate}`. Provenance is **per-value** — a cited capability
