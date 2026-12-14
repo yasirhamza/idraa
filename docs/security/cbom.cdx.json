@@ -1,0 +1,1812 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:5a0c6b0e-6f0d-4a55-9d0b-3c2a7f4e1b90",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-14T17:56:56Z",
+    "lifecycles": [
+      {
+        "phase": "pre-build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "cyclonedx-python-lib",
+          "version": "11.14.0",
+          "description": "JSON schema validation of this document (CycloneDX 1.7, strict)"
+        },
+        {
+          "type": "application",
+          "name": "check-jsonschema",
+          "version": "0.36.2",
+          "description": "Validation against the published bom-1.7.schema.json (tag 1.7.2)"
+        },
+        {
+          "type": "application",
+          "name": "semgrep",
+          "version": "1.189.0",
+          "description": "Cross-check: registry rule packs p/python, p/security-audit, r/python.cryptography, r/python.lang.security"
+        },
+        {
+          "type": "application",
+          "name": "bandit",
+          "version": "1.9.4",
+          "description": "Cross-check: cryptography, randomness, TLS and urlopen tests"
+        },
+        {
+          "type": "application",
+          "name": "cbomkit-theia",
+          "version": "1.3.0",
+          "description": "Cross-check: certificate, key, secret and OpenSSL-config file detection over the tracked tree"
+        }
+      ]
+    },
+    "authors": [
+      {
+        "name": "Idraa maintainers"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "app:idraa",
+      "name": "idraa",
+      "description": "Idraa web application (src/idraa) with its first-party fair_cam engine, as built from this repository. Deployment-agnostic: no hosting, TLS-termination or operator key material is described here."
+    },
+    "properties": [
+      {
+        "name": "idraa:cbom:scope",
+        "value": "software: what the application code and its pinned libraries do. Deployment assets (edge TLS, certificates, operator tokens) are out of scope."
+      },
+      {
+        "name": "idraa:cbom:method",
+        "value": "manual source analysis of every cryptographic call site, with library defaults confirmed by reading or calling the installed versions; cross-checked with the scanners listed under tools"
+      },
+      {
+        "name": "idraa:cbom:security-level-convention",
+        "value": "classicalSecurityLevel in bits. nistQuantumSecurityLevel: 0 for public-key algorithms a cryptographically relevant quantum computer breaks; keyed symmetric constructions by key-search equivalence (128-bit 1, 192-bit 3, 256-bit 5; 160-bit rated 1); unkeyed digests by collision search (SHA-256 2, SHA-384 4). Levels describe the algorithm and parameter set, not the entropy of operator- or user-chosen inputs."
+      },
+      {
+        "name": "idraa:cbom:excluded",
+        "value": "random.Random and numpy generators in the simulation engine (statistical, not cryptographic); uuid4 used as a row identifier; cookie attributes and security headers (not cryptographic assets)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "lib:cpython-stdlib",
+      "name": "CPython standard library (hashlib, hmac, secrets, ssl, urllib)",
+      "description": "Interpreter-provided cryptography: hashlib and hmac digests, the secrets CSPRNG interface and the ssl/urllib TLS client. Not a uv.lock package; the interpreter comes from the runtime (requires-python >=3.11; the container image builds from python:3.11-slim).",
+      "properties": [
+        {
+          "name": "idraa:cbom:version-source",
+          "value": "pyproject.toml requires-python; Dockerfile base image"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:cryptography",
+      "name": "cryptography",
+      "version": "50.0.2",
+      "description": "pyca/cryptography. Imported directly for Fernet and HKDF; used by webauthn for signature verification.",
+      "purl": "pkg:pypi/cryptography@50.0.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:openssl",
+      "name": "OpenSSL (bundled in the cryptography wheel)",
+      "version": "4.0.3",
+      "description": "The OpenSSL build statically linked into the cryptography wheel.",
+      "purl": "pkg:generic/openssl@4.0.3",
+      "properties": [
+        {
+          "name": "idraa:cbom:version-source",
+          "value": "cryptography.hazmat.backends.openssl.backend.openssl_version_text() on the cryptography 50.0.2 macOS arm64 wheel; other platform wheels were not inspected"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:passlib",
+      "name": "passlib",
+      "version": "1.7.4",
+      "description": "Password-hash context (CryptContext, scheme argon2) used for passwords and recovery codes.",
+      "purl": "pkg:pypi/passlib@1.7.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:argon2-cffi",
+      "name": "argon2-cffi",
+      "version": "25.1.0",
+      "description": "Argon2 Python API; the passlib argon2 backend in force (argon2_cffi).",
+      "purl": "pkg:pypi/argon2-cffi@25.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:argon2-cffi-bindings",
+      "name": "argon2-cffi-bindings",
+      "version": "25.1.0",
+      "description": "CFFI bindings bundling the reference Argon2 C implementation (Argon2 version 0x13).",
+      "purl": "pkg:pypi/argon2-cffi-bindings@25.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:itsdangerous",
+      "name": "itsdangerous",
+      "version": "2.2.0",
+      "description": "Signed-value serializers (URLSafeSerializer, URLSafeTimedSerializer) for cookies.",
+      "purl": "pkg:pypi/itsdangerous@2.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:pyotp",
+      "name": "pyotp",
+      "version": "2.10.0",
+      "description": "RFC 6238 TOTP generation and base32 secret provisioning.",
+      "purl": "pkg:pypi/pyotp@2.10.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:webauthn",
+      "name": "webauthn",
+      "version": "3.0.1",
+      "description": "py_webauthn relying-party library: option generation and response verification.",
+      "purl": "pkg:pypi/webauthn@3.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "lib:pyopenssl",
+      "name": "pyOpenSSL",
+      "version": "26.4.0",
+      "description": "Dependency of webauthn, used by it for X.509 chain validation of attestation statements. Not imported by application code.",
+      "purl": "pkg:pypi/pyopenssl@26.4.0"
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:argon2id",
+      "name": "Argon2id-65536-3-4-16-0-0-32",
+      "description": "Password hashing. Variant and cost parameters are the passlib/argon2-cffi defaults in force, read from a hash the application context produced ($argon2id$v=19$m=65536,t=3,p=4$).",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "Argon2",
+          "parameterSetIdentifier": "m=65536 KiB, t=3, p=4, salt=16 bytes, tag=32 bytes, v=19",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keyderive",
+            "verify"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_pwd_ctx, hash_password, verify_password, verify_user_password",
+            "additionalContext": "passlib CryptContext(schemes=['argon2']); passwords and the dummy hash for unknown users"
+          },
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "hash_recovery_code, verify_recovery_code",
+            "additionalContext": "recovery codes hashed through the shared password context"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "library defaults (no cost parameters set in application code)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:hmac-sha256",
+      "name": "HMAC-SHA256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "algorithmFamily": "HMAC",
+          "parameterSetIdentifier": "SHA-256, 256-bit tag",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "tag",
+            "verify",
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "generate_csrf_token, verify_csrf_token",
+            "additionalContext": "CSRF token tag over nonce || session binding, 256-bit derived key"
+          },
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "derive_csrf_key",
+            "additionalContext": "single HMAC-SHA256 call over a fixed info string, used as key separation"
+          },
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "_fernet",
+            "additionalContext": "inside Fernet (128-bit signing key); see alg:fernet"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:hmac-sha1",
+      "name": "HMAC-SHA1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "algorithmFamily": "HMAC",
+          "parameterSetIdentifier": "SHA-1, 160-bit tag",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "tag",
+            "verify"
+          ],
+          "classicalSecurityLevel": 160,
+          "nistQuantumSecurityLevel": 1
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
+            "additionalContext": "itsdangerous Signer/TimestampSigner default (HMACAlgorithm, digest_method SHA-1); no digest_method or signer_kwargs passed by the application"
+          },
+          {
+            "location": "src/idraa/services/totp.py",
+            "symbol": "verify_totp_step, totp_uri",
+            "additionalContext": "pyotp.TOTP default digest (SHA-1), RFC 6238"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "library defaults (itsdangerous, pyotp)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:sha1-django-concat",
+      "name": "SHA-1 (itsdangerous django-concat key derivation)",
+      "description": "Keyed-prefix SHA-1 used only to derive per-purpose HMAC keys from the session secret. SHA-1 is not used as a standalone collision-resistant digest anywhere in the application.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "SHA-1",
+          "parameterSetIdentifier": "160-bit output",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 160,
+          "nistQuantumSecurityLevel": 1
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
+            "additionalContext": "Signer.derive_key default key_derivation='django-concat': SHA-1(salt || 'signer' || secret_key), one 160-bit key per salt"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "library default (itsdangerous)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:hkdf-sha256",
+      "name": "HKDF-SHA256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "HKDF",
+          "parameterSetIdentifier": "SHA-256, 256-bit output, no salt",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "_fernet",
+            "additionalContext": "HKDF(SHA256, length=32, salt=None, info=b'idraa-mfa-totp-secret-v1') over MFA_ENCRYPTION_KEY, falling back to SESSION_SECRET outside prod"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:fernet",
+      "name": "Fernet (AES-128-CBC-PKCS7 + HMAC-SHA256)",
+      "description": "Fernet token construction as implemented by cryptography.fernet: AES-128-CBC with PKCS7 padding, then HMAC-SHA256 over version || timestamp || IV || ciphertext (encrypt-then-MAC). The 256-bit Fernet key is split into a signing half and an encryption half.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "algorithmFamily": "AES",
+          "parameterSetIdentifier": "128-bit encryption key + 128-bit signing key, 128-bit IV",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "mode": "cbc",
+          "padding": "pkcs7",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 1
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "encrypt_totp_secret, decrypt_totp_secret",
+            "additionalContext": "TOTP secrets encrypted at rest"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:aes-128-cbc",
+      "name": "AES-128-CBC-PKCS7",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "algorithmFamily": "AES",
+          "parameterSetIdentifier": "128",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "mode": "cbc",
+          "padding": "pkcs7",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 1
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "_fernet",
+            "additionalContext": "inside Fernet; see alg:fernet"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:sha256",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "SHA-2",
+          "parameterSetIdentifier": "256",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 2
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "csrf_binding, _ANON_BINDING",
+            "additionalContext": "32-byte binding of a CSRF token to the raw session-cookie value"
+          },
+          {
+            "location": "src/idraa/services/webauthn_challenge.py",
+            "symbol": "_digest",
+            "additionalContext": "single-use claim key for a WebAuthn challenge"
+          },
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "verify_registration, verify_authentication",
+            "additionalContext": "inside webauthn: rpIdHash comparison and clientDataJSON hash"
+          },
+          {
+            "location": "src/idraa/services/run_inputs_hash.py",
+            "symbol": "build_inputs_hash, build_aggregate_inputs_hash",
+            "additionalContext": "run input fingerprint; integrity and de-duplication, not a security control"
+          },
+          {
+            "location": "src/idraa/tasks/build_css.py",
+            "symbol": "_sha256, ensure_binary",
+            "additionalContext": "pinned digest of the downloaded Tailwind CLI binary; developer build task"
+          },
+          {
+            "location": "scripts/curation_check/criteria.py",
+            "additionalContext": "content fingerprint; developer tooling"
+          },
+          {
+            "location": "scripts/curation_check/library.py",
+            "additionalContext": "content fingerprint; developer tooling"
+          },
+          {
+            "location": "scripts/curation_check/judge.py",
+            "additionalContext": "cache key; developer tooling"
+          },
+          {
+            "location": "scripts/capacity_bound_figures.py",
+            "additionalContext": "deterministic statistical substream key; not a security control"
+          },
+          {
+            "location": "scripts/sigma_recal_figures.py",
+            "additionalContext": "deterministic statistical substream key; not a security control"
+          },
+          {
+            "location": "scripts/e2e_dashboard_smoke.py",
+            "additionalContext": "fixture value; developer tooling"
+          },
+          {
+            "location": ".github/workflows/ci.yml",
+            "additionalContext": "sha256sum check of a downloaded CI tool"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security (csrf.py, webauthn_challenge.py, webauthn_service.py); integrity-only (all other occurrences)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:sha384",
+      "name": "SHA-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "SHA-2",
+          "parameterSetIdentifier": "384",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 4
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/tasks/vendor_sync.py",
+            "symbol": "_sha384",
+            "additionalContext": "pin of vendored front-end asset bytes in static/vendor/integrity.json; developer task"
+          },
+          {
+            "location": "src/idraa/static/vendor/integrity.json",
+            "additionalContext": "stored sha384 pins"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "integrity-only"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:ed25519",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "EdDSA",
+          "parameterSetIdentifier": "Ed25519",
+          "ellipticCurve": "other/Ed25519",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -8 (EdDSA); first entry of pubKeyCredParams as emitted"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "webauthn default_supported_pub_key_algs (application passes no override)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:ecdsa-p256-sha256",
+      "name": "ECDSA-P-256-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "ECDSA",
+          "parameterSetIdentifier": "P-256, SHA-256",
+          "ellipticCurve": "nist/P-256",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -7 (ES256); second entry of pubKeyCredParams as emitted"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "webauthn default_supported_pub_key_algs (application passes no override)"
+        },
+        {
+          "name": "idraa:cbom:note",
+          "value": "the library maps the COSE crv of an EC2 key to P-256, P-384 or P-521; P-256 is the curve ES256 authenticators use"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:rsassa-pkcs1-sha256",
+      "name": "RSA-PKCS1-1.5-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "RSASSA-PKCS1",
+          "parameterSetIdentifier": "SHA-256; modulus length chosen by the authenticator",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "padding": "pkcs1v15",
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 112,
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -257 (RS256); third entry of pubKeyCredParams as emitted"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "webauthn default_supported_pub_key_algs (application passes no override)"
+        },
+        {
+          "name": "idraa:cbom:note",
+          "value": "classicalSecurityLevel is the nominal value for a 2048-bit modulus"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:os-csprng",
+      "name": "Operating-system CSPRNG (os.urandom via secrets / SystemRandom)",
+      "description": "Kernel entropy source reached through the Python standard library. The algorithm behind it is platform-specific, so no security level is asserted here.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "generate_csrf_token",
+            "additionalContext": "secrets.token_hex(32): 256-bit token nonce"
+          },
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "generate_recovery_codes",
+            "additionalContext": "secrets.token_hex(5): 40-bit recovery code"
+          },
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "_fernet",
+            "additionalContext": "Fernet IV from os.urandom inside cryptography"
+          },
+          {
+            "location": "src/idraa/services/totp.py",
+            "symbol": "provision_secret",
+            "additionalContext": "pyotp.random_base32: 32 base32 characters from secrets.SystemRandom"
+          },
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "registration_options, authentication_options",
+            "additionalContext": "webauthn generate_challenge: secrets.token_bytes(64)"
+          },
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "hash_password, create_session",
+            "additionalContext": "Argon2 salt from passlib's SystemRandom; session id from uuid.uuid4 (os.urandom)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto:webauthn",
+      "name": "WebAuthn relying party (W3C Web Authentication)",
+      "description": "Passkey registration, login and step-up. Signature algorithms accepted at registration are limited to the three the library offers by default; authentication verifies with the algorithm of the stored credential key.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:ed25519"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:ecdsa-p256-sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:rsassa-pkcs1-sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:sha256"
+            },
+            {
+              "type": "publicKey",
+              "ref": "mat:passkey-public-key"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "registration_options, verify_registration, authentication_options, verify_authentication",
+            "additionalContext": "resident key required, user verification required; pubKeyCredParams -8, -7, -257; attestation conveyance 'none' (library default)"
+          },
+          {
+            "location": "src/idraa/services/webauthn_challenge.py",
+            "symbol": "consume_challenge",
+            "additionalContext": "single-use challenge claim"
+          },
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "sign_webauthn_challenge, load_webauthn_challenge, sign_webauthn_stepup_challenge, load_webauthn_stepup_challenge",
+            "additionalContext": "challenge carried in a signed cookie, 300 s lifetime"
+          },
+          {
+            "location": "src/idraa/static/js/webauthn.js",
+            "additionalContext": "browser side: navigator.credentials.create / get"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:note",
+          "value": "webauthn 3.0.1 also implements ML-DSA-44/65/87 (COSE -48/-49/-50); they are not in its default list and the application does not enable them"
+        },
+        {
+          "name": "idraa:cbom:attestation",
+          "value": "conveyance requested: none. The library verifies whichever attestation statement format the authenticator returns (none, packed, fido-u2f, tpm, apple, android-key, android-safetynet); the application configures no attestation trust roots and stores no attestation data"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto:totp",
+      "name": "TOTP (RFC 6238)",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other",
+          "version": "RFC 6238",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha1"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:totp-secret"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/totp.py",
+            "symbol": "provision_secret, totp_uri, verify_totp_step, verify_totp",
+            "additionalContext": "HMAC-SHA1, 6 digits, 30 s step, acceptance window +/- 1 step, replay rejected by last-used step"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "pyotp defaults"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto:tls-client",
+      "name": "TLS client (developer build tasks)",
+      "description": "The only outbound TLS in the application package, and only in developer build tasks. Protocol version, key exchange and cipher suite are negotiated by the interpreter's OpenSSL at run time and are not configured by the application. The running web application makes no outbound HTTP(S) requests and terminates no TLS itself.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/tasks/build_css.py",
+            "symbol": "ensure_binary",
+            "additionalContext": "urllib.request.urlopen of a pinned https release URL; default SSL context (certificate and hostname verification on); payload checked against a hard-coded SHA-256"
+          },
+          {
+            "location": "src/idraa/tasks/vendor_sync.py",
+            "symbol": "_download",
+            "additionalContext": "urllib.request.urlopen of an https CDN URL; default SSL context"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "developer tooling"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:session-secret",
+      "name": "Session secret (SESSION_SECRET)",
+      "description": "Root secret for cookie signing and CSRF. Supplied through the environment; never stored by the application.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "state": "active",
+          "format": "UTF-8 string, operator-supplied",
+          "securedBy": {
+            "mechanism": "process environment (deployment secret store)"
+          }
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/config.py",
+            "symbol": "Settings.session_secret, _check_secret_hardening",
+            "additionalContext": "minimum 16 characters; minimum 32 and non-default in prod"
+          },
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
+            "additionalContext": "itsdangerous secret_key"
+          },
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "derive_csrf_key",
+            "additionalContext": "input to the CSRF key derivation"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:mfa-encryption-key",
+      "name": "MFA encryption key (MFA_ENCRYPTION_KEY)",
+      "description": "Input keying material for the TOTP-secret encryption key. Outside prod it may be unset, in which case SESSION_SECRET is used.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "state": "active",
+          "format": "UTF-8 string, operator-supplied",
+          "securedBy": {
+            "mechanism": "process environment (deployment secret store)"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hkdf-sha256"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/config.py",
+            "symbol": "Settings.mfa_encryption_key, _check_mfa_key_hardening",
+            "additionalContext": "required in prod, minimum 32 characters, must differ from SESSION_SECRET"
+          },
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "_fernet",
+            "additionalContext": "HKDF input keying material"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:cookie-signing-keys",
+      "name": "Derived cookie-signing keys",
+      "description": "One HMAC-SHA1 key per salt, derived from the session secret on each use.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "state": "active",
+          "size": 160,
+          "format": "raw bytes, in memory only",
+          "securedBy": {
+            "mechanism": "derived at run time; not persisted",
+            "algorithmRef": "alg:sha1-django-concat"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha1"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:session-secret"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
+            "additionalContext": "salts rf-session, rf-mfa-pending, rf-webauthn-challenge, rf-totp-pending, rf-webauthn-stepup"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:csrf-key",
+      "name": "Derived CSRF signing key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "state": "active",
+          "size": 256,
+          "format": "raw bytes, in memory only",
+          "securedBy": {
+            "mechanism": "derived at run time; not persisted",
+            "algorithmRef": "alg:hmac-sha256"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha256"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:session-secret"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "derive_csrf_key, CSRFMiddleware.__init__",
+            "additionalContext": "derived once at middleware construction"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:fernet-key",
+      "name": "Derived Fernet key for TOTP secrets",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "state": "active",
+          "size": 256,
+          "format": "urlsafe-base64 of 32 bytes, in memory only",
+          "securedBy": {
+            "mechanism": "derived at run time; not persisted",
+            "algorithmRef": "alg:hkdf-sha256"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:fernet"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:mfa-encryption-key"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "_fernet",
+            "additionalContext": "derived on each call"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:signed-cookie-tag",
+      "name": "Signed-cookie signatures",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "tag",
+          "state": "active",
+          "size": 160,
+          "format": "urlsafe-base64, in a cookie",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha1"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:cookie-signing-keys"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "sign_session_id, sign_mfa_pending, sign_webauthn_challenge, sign_totp_pending, sign_webauthn_stepup_challenge",
+            "additionalContext": "payload.signature (timed variants: payload.timestamp.signature); the payload is signed, not encrypted"
+          },
+          {
+            "location": "src/idraa/middleware/session.py",
+            "symbol": "SessionMiddleware.dispatch",
+            "additionalContext": "verifies the session cookie signature"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:session-id",
+      "name": "Session identifier",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "state": "active",
+          "size": 122,
+          "format": "UUID version 4",
+          "securedBy": {
+            "mechanism": "HMAC-signed cookie; server-side session row",
+            "algorithmRef": "alg:hmac-sha1"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:os-csprng"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "create_session, sign_session_id, unsign_session_id",
+            "additionalContext": "uuid.uuid4; sent to the browser only inside a signed cookie"
+          },
+          {
+            "location": "src/idraa/models/session.py",
+            "symbol": "AuthSession.id",
+            "additionalContext": "primary key of the session row"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:csrf-token",
+      "name": "CSRF token (nonce and tag)",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "state": "active",
+          "size": 512,
+          "format": "hex nonce '.' hex tag, in a cookie and a form field or header",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:os-csprng"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:csrf-key"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/middleware/csrf.py",
+            "symbol": "generate_csrf_token, verify_csrf_token",
+            "additionalContext": "nonce_hex.sig_hex: 256-bit nonce, 256-bit tag bound to the session cookie"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:password-hash",
+      "name": "Password hashes",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "digest",
+          "state": "active",
+          "size": 256,
+          "format": "PHC string ($argon2id$v=19$...), 128-bit salt",
+          "securedBy": {
+            "mechanism": "one-way password hash",
+            "algorithmRef": "alg:argon2id"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:argon2id"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "hash_password, verify_password, _DUMMY_PW_HASH"
+          },
+          {
+            "location": "src/idraa/models/user.py",
+            "symbol": "User.password_hash",
+            "additionalContext": "stored column"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:recovery-code",
+      "name": "MFA recovery codes",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "credential",
+          "state": "active",
+          "size": 40,
+          "format": "10 hexadecimal characters",
+          "securedBy": {
+            "mechanism": "stored only as a one-way hash",
+            "algorithmRef": "alg:argon2id"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:os-csprng"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "generate_recovery_codes",
+            "additionalContext": "ten codes per set, format xxxxx-xxxxx (10 hex characters); shown once"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:recovery-code-hash",
+      "name": "Recovery-code hashes",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "digest",
+          "state": "active",
+          "size": 256,
+          "format": "PHC string ($argon2id$v=19$...), 128-bit salt",
+          "securedBy": {
+            "mechanism": "one-way password hash",
+            "algorithmRef": "alg:argon2id"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:argon2id"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "hash_recovery_code, verify_recovery_code"
+          },
+          {
+            "location": "src/idraa/models/mfa.py",
+            "symbol": "RecoveryCode.code_hash",
+            "additionalContext": "stored column"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:totp-secret",
+      "name": "TOTP shared secrets",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "shared-secret",
+          "state": "active",
+          "size": 160,
+          "format": "base32, 32 characters",
+          "securedBy": {
+            "mechanism": "encrypted at rest",
+            "algorithmRef": "alg:fernet"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha1"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:os-csprng"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/totp.py",
+            "symbol": "provision_secret",
+            "additionalContext": "pyotp.random_base32(): 32 base32 characters"
+          },
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "sign_totp_pending, load_totp_pending",
+            "additionalContext": "candidate secret carried in a signed cookie (600 s) between provisioning and confirmation"
+          },
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "encrypt_totp_secret, decrypt_totp_secret",
+            "additionalContext": "encrypted before storage"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:totp-secret-ciphertext",
+      "name": "Encrypted TOTP secrets",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "ciphertext",
+          "state": "active",
+          "format": "Fernet token (urlsafe-base64)",
+          "securedBy": {
+            "mechanism": "authenticated encryption",
+            "algorithmRef": "alg:fernet"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:fernet"
+            },
+            {
+              "type": "secretKey",
+              "ref": "mat:fernet-key"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/mfa_crypto.py",
+            "symbol": "encrypt_totp_secret"
+          },
+          {
+            "location": "src/idraa/models/mfa.py",
+            "symbol": "UserTotp.secret_encrypted",
+            "additionalContext": "stored column"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:passkey-public-key",
+      "name": "Passkey credential public keys",
+      "description": "Ed25519, ECDSA P-256 or RSA public key, whichever the authenticator chose from the offered list. The private key never leaves the authenticator.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "state": "active",
+          "format": "COSE_Key (CBOR)",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:ed25519"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:ecdsa-p256-sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:rsassa-pkcs1-sha256"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "verify_registration, RegisteredCredential.public_key, verify_authentication",
+            "additionalContext": "COSE_Key bytes returned by registration, replayed into authentication"
+          },
+          {
+            "location": "src/idraa/models/mfa.py",
+            "symbol": "WebAuthnCredential.public_key",
+            "additionalContext": "stored column"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:webauthn-challenge",
+      "name": "WebAuthn challenges",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "nonce",
+          "state": "active",
+          "size": 512,
+          "format": "base64url",
+          "securedBy": {
+            "mechanism": "HMAC-signed cookie; single-use claim",
+            "algorithmRef": "alg:hmac-sha1"
+          },
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:os-csprng"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "registration_options, authentication_options",
+            "additionalContext": "64 random bytes from the library"
+          },
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "sign_webauthn_challenge, sign_webauthn_stepup_challenge",
+            "additionalContext": "carried in a signed cookie, 300 s"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:webauthn-challenge-digest",
+      "name": "Consumed-challenge digests",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "digest",
+          "state": "active",
+          "size": 256,
+          "format": "hex",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:sha256"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_challenge.py",
+            "symbol": "_digest, consume_challenge, audit_replay_once"
+          },
+          {
+            "location": "src/idraa/models/webauthn_challenge_consumed.py",
+            "symbol": "WebAuthnChallengeConsumed.challenge_digest",
+            "additionalContext": "stored column, unique"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:uat-basic-auth-password",
+      "name": "UAT pre-gate Basic-auth password",
+      "description": "Optional shared password for the hosted-UAT pre-gate. Unset disables the gate.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "password",
+          "state": "active",
+          "format": "UTF-8 string, operator-supplied",
+          "securedBy": {
+            "mechanism": "process environment (deployment secret store)"
+          }
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/middleware/uat_basic_auth.py",
+            "symbol": "_check_auth",
+            "additionalContext": "compared with secrets.compare_digest; no hashing"
+          },
+          {
+            "location": "src/idraa/config.py",
+            "symbol": "Settings.uat_basic_auth_password, _check_uat_basic_auth_hardening",
+            "additionalContext": "optional; minimum 16 characters in prod when set"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:run-inputs-hash",
+      "name": "Run input fingerprints",
+      "description": "De-duplication and reproducibility fingerprint of run inputs. Not a security control.",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "digest",
+          "state": "active",
+          "size": 256,
+          "format": "hex",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:sha256"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/run_inputs_hash.py",
+            "symbol": "build_inputs_hash, build_aggregate_inputs_hash"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "integrity-only"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "mat:build-asset-pins",
+      "name": "Build-asset digests (Tailwind binary, vendored assets)",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "digest",
+          "state": "active",
+          "format": "hex (SHA-256); base64 with sha384- prefix (SHA-384)",
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:sha256"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:sha384"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/tasks/build_css.py",
+            "symbol": "ensure_binary",
+            "additionalContext": "hard-coded SHA-256 per platform asset"
+          },
+          {
+            "location": "src/idraa/tasks/vendor_sync.py",
+            "symbol": "_sha384"
+          },
+          {
+            "location": "src/idraa/static/vendor/integrity.json",
+            "additionalContext": "sha384 pins"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "integrity-only"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "app:idraa",
+      "dependsOn": [
+        "lib:cpython-stdlib",
+        "lib:cryptography",
+        "lib:passlib",
+        "lib:itsdangerous",
+        "lib:pyotp",
+        "lib:webauthn",
+        "alg:argon2id",
+        "alg:hmac-sha256",
+        "alg:hmac-sha1",
+        "alg:sha1-django-concat",
+        "alg:hkdf-sha256",
+        "alg:fernet",
+        "alg:aes-128-cbc",
+        "alg:sha256",
+        "alg:sha384",
+        "alg:ed25519",
+        "alg:ecdsa-p256-sha256",
+        "alg:rsassa-pkcs1-sha256",
+        "alg:os-csprng",
+        "proto:webauthn",
+        "proto:totp",
+        "proto:tls-client"
+      ]
+    },
+    {
+      "ref": "lib:cpython-stdlib",
+      "provides": [
+        "alg:sha256",
+        "alg:sha384",
+        "alg:hmac-sha256",
+        "alg:hmac-sha1",
+        "alg:os-csprng",
+        "proto:tls-client"
+      ]
+    },
+    {
+      "ref": "lib:cryptography",
+      "dependsOn": [
+        "lib:openssl"
+      ],
+      "provides": [
+        "alg:fernet",
+        "alg:hkdf-sha256",
+        "alg:aes-128-cbc",
+        "alg:hmac-sha256",
+        "alg:ed25519",
+        "alg:ecdsa-p256-sha256",
+        "alg:rsassa-pkcs1-sha256"
+      ]
+    },
+    {
+      "ref": "lib:openssl"
+    },
+    {
+      "ref": "lib:passlib",
+      "dependsOn": [
+        "lib:argon2-cffi",
+        "alg:argon2id"
+      ]
+    },
+    {
+      "ref": "lib:argon2-cffi",
+      "dependsOn": [
+        "lib:argon2-cffi-bindings"
+      ]
+    },
+    {
+      "ref": "lib:argon2-cffi-bindings",
+      "provides": [
+        "alg:argon2id"
+      ]
+    },
+    {
+      "ref": "lib:itsdangerous",
+      "dependsOn": [
+        "lib:cpython-stdlib",
+        "alg:hmac-sha1"
+      ],
+      "provides": [
+        "alg:sha1-django-concat"
+      ]
+    },
+    {
+      "ref": "lib:pyotp",
+      "dependsOn": [
+        "lib:cpython-stdlib",
+        "alg:hmac-sha1",
+        "alg:os-csprng"
+      ],
+      "provides": [
+        "proto:totp"
+      ]
+    },
+    {
+      "ref": "lib:webauthn",
+      "dependsOn": [
+        "lib:cryptography",
+        "lib:pyopenssl",
+        "lib:cpython-stdlib",
+        "alg:ed25519",
+        "alg:ecdsa-p256-sha256",
+        "alg:rsassa-pkcs1-sha256",
+        "alg:sha256",
+        "alg:os-csprng"
+      ],
+      "provides": [
+        "proto:webauthn"
+      ]
+    },
+    {
+      "ref": "lib:pyopenssl",
+      "dependsOn": [
+        "lib:cryptography"
+      ]
+    },
+    {
+      "ref": "alg:fernet",
+      "dependsOn": [
+        "alg:aes-128-cbc",
+        "alg:hmac-sha256",
+        "alg:os-csprng"
+      ]
+    },
+    {
+      "ref": "alg:hkdf-sha256",
+      "dependsOn": [
+        "alg:hmac-sha256"
+      ]
+    },
+    {
+      "ref": "proto:totp",
+      "dependsOn": [
+        "alg:hmac-sha1"
+      ]
+    },
+    {
+      "ref": "proto:webauthn",
+      "dependsOn": [
+        "alg:ed25519",
+        "alg:ecdsa-p256-sha256",
+        "alg:rsassa-pkcs1-sha256",
+        "alg:sha256"
+      ]
+    }
+  ]
+}
