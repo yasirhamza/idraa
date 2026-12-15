@@ -191,7 +191,7 @@ docstring).
   fires reliably.
 - **E**: MFA — TOTP (pyotp, single-use-per-step replay guard,
   `services/totp.py:21-55`) and WebAuthn/passkeys
-  (`services/webauthn_service.py:175-245`) both live. **Passkey algorithms (2026-12):** new
+  (`services/webauthn_service.py:176-246`) both live. **Passkey algorithms (2026-12):** new
   passkeys must use an algorithm on the application's own list (`REGISTRATION_ALGORITHMS`: ML-DSA-65,
   ML-DSA-87, ML-DSA-44, Ed25519, RS256). The list is the offer and the server-side check, so a
   client that ignores the offer and returns ES256 gets a 400; a key that does not load, or is not
@@ -199,7 +199,10 @@ docstring).
   STORED key, never from the request, and have no allow-list, so ES256 passkeys registered
   earlier keep working. No policy value requires a passkey specifically (`mfa_policy` is
   `required` or `optional`, and an authenticator app satisfies `required`), so a device without
-  an accepted algorithm does not lock its user out. **WebAuthn challenge
+  an accepted algorithm does not lock its user out. Residual, usability only: some clients are
+  reported to ignore the offer and save an ES256 passkey before the server refuses it; that
+  passkey is unknown to the server, cannot sign in, and the refusal message says to delete it.
+  **WebAuthn challenge
   single-use (advisory GHSA-46jj-823j-mjj9 B5, 2026-09):** challenges are
   stateless signed cookies, and `sign_count_ok` must allow 0 → 0 (platform
   authenticators never increment), so a captured (assertion, challenge cookie)

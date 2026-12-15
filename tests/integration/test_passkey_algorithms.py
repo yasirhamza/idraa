@@ -171,6 +171,8 @@ async def test_es256_registration_is_refused_by_the_server(
     assert r.status_code == 400
     error = r.json()["error"]
     assert "algorithm that is not accepted here" in error
+    # Some devices save the passkey before the server has refused it.
+    assert "delete it there" in error
     assert "password and an authenticator app" in error
     assert await _count(db_session) == 0
 

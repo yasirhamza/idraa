@@ -166,8 +166,9 @@ def registration_error_message(exc: Exception) -> str:
     if isinstance(exc, UnsupportedPasskeyAlgorithmError):
         return (
             "This device or password manager created a passkey with an algorithm that is "
-            "not accepted here, so it was not added. You can still sign in with your "
-            "password and an authenticator app."
+            "not accepted here, so it was not added. If the device saved that passkey, "
+            "delete it there: it will not work. You can still sign in with your password "
+            "and an authenticator app."
         )
     return f"verification failed: {type(exc).__name__}"
 
