@@ -202,7 +202,9 @@ docstring).
   an accepted algorithm does not lock its user out. Residual, usability only: some clients are
   reported to ignore the offer and save an ES256 passkey before the server refuses it; that
   passkey is unknown to the server, cannot sign in, and the refusal message says to delete it.
-  **WebAuthn challenge
+  Every options call lists all of the user's credentials in `excludeCredentials`, so a conforming
+  client stops before it replaces a working one; a client that ignored that list too could
+  replace it, and the user would sign in with password and second factor. **WebAuthn challenge
   single-use (advisory GHSA-46jj-823j-mjj9 B5, 2026-09):** challenges are
   stateless signed cookies, and `sign_count_ok` must allow 0 → 0 (platform
   authenticators never increment), so a captured (assertion, challenge cookie)
