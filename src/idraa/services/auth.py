@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -89,12 +90,37 @@ async def verify_user_password(user: User | None, plain: str) -> bool:
     return await _hash_offload(verify_password, plain, user.password_hash)
 
 
+# Every signed cookie uses SHA-256. itsdangerous applies digest_method to both the
+# HMAC and the per-salt key derivation (django-concat); its default is SHA-1.
+_SIGNER_KWARGS: dict[str, Any] = {"digest_method": hashlib.sha256}
+
+# Verify-only: accepts a SESSION cookie signed before the move to SHA-256, so an
+# upgrade signs nobody out. New cookies are never signed with it. A session ends at
+# most SESSION_TTL (14 days) after login, however much it is used, so this can be
+# removed 14 days after a deployment starts signing with SHA-256 (idraa#351).
+# The short-lived cookies below have no fallback on purpose: they live 5 or 10
+# minutes, and one that is in flight during the upgrade takes the normal "expired"
+# path, where the user starts that one step again.
+_SESSION_SHA1_FALLBACK: dict[str, Any] = {"digest_method": hashlib.sha1}
+
+
 # Salt convention: every signed-payload type MUST use a distinct salt. Reusing
 # "rf-session" for a password-reset or email-confirm signer would mean a leaked
 # reset link is a valid session cookie. New types get their own salt:
 # "rf-reset", "rf-email-confirm", "rf-csv-export", etc.
 def _serializer() -> URLSafeSerializer:
-    return URLSafeSerializer(get_settings().session_secret, salt="rf-session")
+    return URLSafeSerializer(
+        get_settings().session_secret,
+        salt="rf-session",
+        signer_kwargs=_SIGNER_KWARGS,
+        fallback_signers=[_SESSION_SHA1_FALLBACK],
+    )
+
+
+def _timed_serializer(salt: str) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(
+        get_settings().session_secret, salt=salt, signer_kwargs=_SIGNER_KWARGS
+    )
 
 
 def sign_session_id(session_id: uuid.UUID) -> str:
@@ -117,7 +143,7 @@ def unsign_session_id(signed: str) -> uuid.UUID | None:
 # kind can never validate as another. Timed (not plain) serializers, since
 # these represent an in-progress login/enrollment step that must expire. ---
 def _mfa_pending_serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(get_settings().session_secret, salt="rf-mfa-pending")
+    return _timed_serializer("rf-mfa-pending")
 
 
 def sign_mfa_pending(user_id: uuid.UUID) -> str:
@@ -144,7 +170,7 @@ WEBAUTHN_CHALLENGE_MAX_AGE = 300
 
 
 def _webauthn_challenge_serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(get_settings().session_secret, salt="rf-webauthn-challenge")
+    return _timed_serializer("rf-webauthn-challenge")
 
 
 def sign_webauthn_challenge(challenge_b64url: str) -> str:
@@ -160,7 +186,7 @@ def load_webauthn_challenge(token: str, max_age: int = WEBAUTHN_CHALLENGE_MAX_AG
 
 
 def _totp_pending_serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(get_settings().session_secret, salt="rf-totp-pending")
+    return _timed_serializer("rf-totp-pending")
 
 
 def sign_totp_pending(secret: str) -> str:
@@ -240,7 +266,7 @@ def clear_totp_pending_cookie(response: Response) -> None:
 # replayed to stamp a different (stolen) session of the same user — the
 # loader returns the challenge only when the bound session id matches. ---
 def _webauthn_stepup_serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(get_settings().session_secret, salt="rf-webauthn-stepup")
+    return _timed_serializer("rf-webauthn-stepup")
 
 
 def sign_webauthn_stepup_challenge(challenge_b64url: str, session_id: uuid.UUID) -> str:

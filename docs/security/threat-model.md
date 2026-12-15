@@ -151,13 +151,16 @@ docstring).
 ## 3. B2 — Unauthenticated ↔ authenticated (session)
 
 - **S/T**: session cookie `idraa_session`, `itsdangerous.URLSafeSerializer`
-  signed (`services/auth.py:27,96-101`); cookie attributes — `httponly`,
-  `samesite=lax`, `secure` in prod — set in `set_session_cookie`
-  (`services/auth.py:314-338`). `SessionMiddleware.dispatch` (`middleware/session.py:33-64`)
+  signed (`services/auth.py:28,111-127`) with HMAC-SHA256 (since 2026-12; the short-lived MFA,
+  WebAuthn and TOTP cookies likewise). A session cookie that an earlier release signed with
+  HMAC-SHA1 is still accepted, so an upgrade signs nobody out: verify only, session salt only,
+  removable 14 days after a deployment starts signing with SHA-256 (#351). Cookie attributes —
+  `httponly`, `samesite=lax`, `secure` in prod — set in `set_session_cookie`
+  (`services/auth.py:340-364`). `SessionMiddleware.dispatch` (`middleware/session.py:33-64`)
   unsigns and loads `AuthSession`+`User` before any route runs, ASGI-wide —
   cannot be bypassed per-route (verified while checking B8/HTMX below: every
   fragment handler still resolves through the same dependency graph).
-  Absolute 14-day TTL, does not slide (`services/auth.py:28,295-311,362-378`).
+  Absolute 14-day TTL, does not slide (`services/auth.py:29,321-337,388-404`).
   **CSRF depends on this cookie value never changing mid-session** (GHSA-46jj-823j-mjj9 B4
   binding, §4): today it is a timestamp-free `URLSafeSerializer` signature and
   `SessionMiddleware` never re-issues it. A future sliding re-sign or rotation
@@ -165,17 +168,17 @@ docstring).
   with that in mind.
 - **S** (credential stuffing): Argon2 password hashing with a precomputed dummy hash, so
   a nonexistent/inactive user pays the same single verify (`_DUMMY_PW_HASH`/`verify_user_password`,
-  `services/auth.py:75-89`); a known user's miss also writes the lockout UPDATE and C2 audit row
+  `services/auth.py:76-90`); a known user's miss also writes the lockout UPDATE and C2 audit row
   (unmeasured timing gap; ≤5 samples per lockout window by default). **A3 (2026-08-15):** the Argon2
   verify — BOTH the real and the dummy branch — now runs via `_hash_offload` on
   a DEDICATED, config-sized `ThreadPoolExecutor` (`_get_hash_pool`,
-  `services/auth.py:39-59`; `Settings.argon2_max_threads`, `config.py:367`), isolated
+  `services/auth.py:40-60`; `Settings.argon2_max_threads`, `config.py:367`), isolated
   from the default executor that Monte-Carlo run computes saturate (§10). This
   keeps the single event loop non-blocking (was a measured 13.7× head-of-line
   block) while preserving the timing-equal anti-enumeration property (both
   branches offloaded identically, exactly one verify each).
 - **D/brute-force**: two independent DB-backed throttles — per-account lockout (5 attempts/900s,
-  `config.py:355-356`; `services/auth.py:384-434`; a store error fails the request) and per-source
+  `config.py:355-356`; `services/auth.py:410-460`; a store error fails the request) and per-source
   `LoginAttempt` (20/900s/900s, `config.py:401-403`; fail-open, `services/login_throttle.py`).
   `/login` and `/login/mfa` apply both, passkey login only per-source; step-up code/password verify
   only per-account (`routes/step_up.py:124`), step-up passkey only per-source (`routes/step_up.py:217,245`).
@@ -243,7 +246,7 @@ docstring).
   self-hosted install without the pre-gate must finish `/setup` before exposing the port.
 - **E/R (factor reset: admin UI and operator CLI, idraa#256)**: both paths run `reset_user_mfa`
   (`services/mfa_enrollment.py:62-85`: deletes the user's passkeys, TOTP and recovery codes and
-  clears `mfa_enrolled_at`), then `revoke_user_sessions` (`services/auth.py:472-482`: deletes
+  clears `mfa_enrolled_at`), then `revoke_user_sessions` (`services/auth.py:498-508`: deletes
   every `AuthSession` row of the user, so the next request is anonymous), and write
   `user.mfa_admin_reset` and `user.sessions_revoked` rows; neither path sets or reveals a
   credential. (1) `POST /users/{user_id}/reset-mfa` (`routes/users.py:512-553`): ADMIN role,
@@ -253,7 +256,7 @@ docstring).
   role, step-up or CSRF): whoever can run a process with the app's environment and database runs
   it (on Fly, a `scripts/fly ssh console` shell behind Fly org authentication). That access can
   already write the database directly, so the command adds nothing to host access. It looks the
-  email up across every org (`services/auth.py:464-469`, `.first()`; one org today) and writes
+  email up across every org (`services/auth.py:490-495`, `.first()`; one org today) and writes
   its rows with `user_id` and `ip_address` NULL and `"via": "cli"`: the trail shows that an
   operator acted, not which one. The `idraa` console script is the task runner; only
   `python -m idraa` reaches this command. Deactivating a user runs the same revoke
@@ -370,7 +373,7 @@ docstring).
   (`routes/mfa.py:96,136,190,232,259,337`). Re-verification
   (`routes/step_up.py:90-332`) is throttled per route (§3 D/brute-force; five failed attempts there
   also lock `/login`, which the passkey route avoids on purpose) and stamps `reauthenticated_at`;
-  login itself counts as a re-auth (`create_session`, `services/auth.py:308`).
+  login itself counts as a re-auth (`create_session`, `services/auth.py:334`).
 - **Finding B1 — the settings write is never disarmed (2026-09).** The global
   kill-switch (window ≤ 0) and the per-category ADMIN override both live in the
   settings that `POST /settings/security` writes. `step_up_required()` honours
@@ -1217,7 +1220,8 @@ list, and the account security page shows it for each passkey.
 The three in the table verify authentication signatures at the moment of login; no stored
 ciphertext or long-lived confidentiality depends on them. The application implements no key exchange and
 no public-key encryption. Everything else in the inventory is symmetric or hash-based:
-Argon2id, HMAC-SHA256, HMAC-SHA1 (signed cookies and TOTP, by library default), HKDF-SHA256,
+Argon2id, HMAC-SHA256 (signed cookies, CSRF tokens), HMAC-SHA1 (TOTP, by library default; and
+verify-only for session cookies signed by a release before 2026-12, #351), HKDF-SHA256,
 Fernet (AES-128-CBC with HMAC-SHA256), SHA-256 / SHA-384 digests and, with PostgreSQL, the
 driver's SCRAM-SHA-256.
 
@@ -1270,7 +1274,7 @@ watching:
    amplifying anonymous asset 404s), out of scope for the C1/C2 cheap-win batch
    because it changes the middleware stack. Tracked in GHSA-46jj-823j-mjj9's open checklist (C1).
 8. ~~**Non-atomic per-account lockout counter**~~ — **CLOSED 2026-08-15.**
-   `register_failed_login` (`services/auth.py:393-434`) was a plain
+   `register_failed_login` (`services/auth.py:419-460`) was a plain
    read-modify-write (`user.failed_login_count += 1`) that lost increments under
    concurrency (~1 of 5 retained). It now does a guarded
    `UPDATE users SET failed_login_count = failed_login_count + 1` with a `CASE`

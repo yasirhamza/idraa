@@ -3,9 +3,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
   "serialNumber": "urn:uuid:5a0c6b0e-6f0d-4a55-9d0b-3c2a7f4e1b90",
-  "version": 2,
+  "version": 3,
   "metadata": {
-    "timestamp": "2026-12-15T12:00:00Z",
+    "timestamp": "2026-12-15T18:00:00Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -258,6 +258,11 @@
       "evidence": {
         "occurrences": [
           {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
+            "additionalContext": "itsdangerous Signer/TimestampSigner with digest_method SHA-256 set by the application (_SIGNER_KWARGS); all signed cookies"
+          },
+          {
             "location": "src/idraa/middleware/csrf.py",
             "symbol": "generate_csrf_token, verify_csrf_token",
             "additionalContext": "CSRF token tag over nonce || session binding, 256-bit derived key"
@@ -313,8 +318,8 @@
         "occurrences": [
           {
             "location": "src/idraa/services/auth.py",
-            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
-            "additionalContext": "itsdangerous Signer/TimestampSigner default (HMACAlgorithm, digest_method SHA-1); no digest_method or signer_kwargs passed by the application"
+            "symbol": "_SESSION_SHA1_FALLBACK, _serializer",
+            "additionalContext": "verify only: accepts session cookies signed by a release before the move to SHA-256; session salt only; removable 14 days (SESSION_TTL) after a deployment starts signing with SHA-256"
           },
           {
             "location": "src/idraa/services/totp.py",
@@ -330,7 +335,50 @@
         },
         {
           "name": "idraa:cbom:parameter-source",
-          "value": "library defaults (itsdangerous, pyotp)"
+          "value": "application setting for the cookie fallback; library default for TOTP (pyotp)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:sha256-django-concat",
+      "name": "SHA-256 (itsdangerous django-concat key derivation)",
+      "description": "Keyed-prefix SHA-256 used only to derive per-purpose HMAC keys from the session secret.",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "algorithmFamily": "SHA-2",
+          "parameterSetIdentifier": "SHA-256, 256-bit output",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/auth.py",
+            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
+            "additionalContext": "Signer.derive_key, the django-concat scheme with the digest the application sets: SHA-256(salt || 'signer' || secret_key), one 256-bit key per salt"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "digest set by the application (_SIGNER_KWARGS); derivation scheme is the library default (itsdangerous)"
         }
       ]
     },
@@ -338,7 +386,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "alg:sha1-django-concat",
       "name": "SHA-1 (itsdangerous django-concat key derivation)",
-      "description": "Keyed-prefix SHA-1 used only to derive per-purpose HMAC keys from the session secret. SHA-1 is not used as a standalone collision-resistant digest anywhere in the application.",
+      "description": "Keyed-prefix SHA-1 used only to derive the key that verifies session cookies signed by an earlier release. SHA-1 is not used as a standalone collision-resistant digest anywhere in the application.",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -361,8 +409,8 @@
         "occurrences": [
           {
             "location": "src/idraa/services/auth.py",
-            "symbol": "_serializer, _mfa_pending_serializer, _webauthn_challenge_serializer, _totp_pending_serializer, _webauthn_stepup_serializer",
-            "additionalContext": "Signer.derive_key default key_derivation='django-concat': SHA-1(salt || 'signer' || secret_key), one 160-bit key per salt"
+            "symbol": "_SESSION_SHA1_FALLBACK, _serializer",
+            "additionalContext": "verify only, session cookies signed by an earlier release: SHA-1(salt || 'signer' || secret_key), session salt only"
           }
         ]
       },
@@ -373,7 +421,11 @@
         },
         {
           "name": "idraa:cbom:parameter-source",
-          "value": "library default (itsdangerous)"
+          "value": "application setting (_SESSION_SHA1_FALLBACK)"
+        },
+        {
+          "name": "idraa:cbom:lifecycle",
+          "value": "verification of existing session cookies only"
         }
       ]
     },
@@ -1400,19 +1452,23 @@
       "type": "cryptographic-asset",
       "bom-ref": "mat:cookie-signing-keys",
       "name": "Derived cookie-signing keys",
-      "description": "One HMAC-SHA1 key per salt, derived from the session secret on each use.",
+      "description": "One HMAC-SHA256 key per salt, derived from the session secret on each use. For the session salt an HMAC-SHA1 key is also derived, only to verify cookies signed by an earlier release.",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
           "type": "secret-key",
           "state": "active",
-          "size": 160,
+          "size": 256,
           "format": "raw bytes, in memory only",
           "securedBy": {
             "mechanism": "derived at run time; not persisted",
-            "algorithmRef": "alg:sha1-django-concat"
+            "algorithmRef": "alg:sha256-django-concat"
           },
           "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha256"
+            },
             {
               "type": "algorithm",
               "ref": "alg:hmac-sha1"
@@ -1521,9 +1577,13 @@
         "relatedCryptoMaterialProperties": {
           "type": "tag",
           "state": "active",
-          "size": 160,
+          "size": 256,
           "format": "urlsafe-base64, in a cookie",
           "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:hmac-sha256"
+            },
             {
               "type": "algorithm",
               "ref": "alg:hmac-sha1"
@@ -1548,7 +1608,8 @@
             "additionalContext": "verifies the session cookie signature"
           }
         ]
-      }
+      },
+      "description": "256-bit tags. A session cookie from an earlier release carries a 160-bit HMAC-SHA1 tag and is accepted until it expires."
     },
     {
       "type": "cryptographic-asset",
@@ -1563,7 +1624,7 @@
           "format": "UUID version 4",
           "securedBy": {
             "mechanism": "HMAC-signed cookie; server-side session row",
-            "algorithmRef": "alg:hmac-sha1"
+            "algorithmRef": "alg:hmac-sha256"
           },
           "relatedCryptographicAssets": [
             {
@@ -1895,7 +1956,7 @@
           "format": "base64url",
           "securedBy": {
             "mechanism": "HMAC-signed cookie; single-use claim",
-            "algorithmRef": "alg:hmac-sha1"
+            "algorithmRef": "alg:hmac-sha256"
           },
           "relatedCryptographicAssets": [
             {
@@ -2081,6 +2142,7 @@
         "alg:argon2id",
         "alg:hmac-sha256",
         "alg:hmac-sha1",
+        "alg:sha256-django-concat",
         "alg:sha1-django-concat",
         "alg:hkdf-sha256",
         "alg:fernet",
@@ -2189,9 +2251,11 @@
       "ref": "lib:itsdangerous",
       "dependsOn": [
         "lib:cpython-stdlib",
+        "alg:hmac-sha256",
         "alg:hmac-sha1"
       ],
       "provides": [
+        "alg:sha256-django-concat",
         "alg:sha1-django-concat"
       ]
     },
