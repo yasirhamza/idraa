@@ -87,9 +87,15 @@ def test_accepted_constructions_are_exactly_these() -> None:
         (hashlib.sha256, "django-concat", b"rf-session"),
         (hashlib.sha1, "django-concat", b"rf-session"),
     ]
-    for salt in _IDS[1:]:
-        timed = auth._timed_serializer(salt)
-        assert accepted(timed) == [(hashlib.sha256, "django-concat", salt.encode())]
+    factories = {
+        "rf-mfa-pending": auth._mfa_pending_serializer,
+        "rf-webauthn-challenge": auth._webauthn_challenge_serializer,
+        "rf-totp-pending": auth._totp_pending_serializer,
+        "rf-webauthn-stepup": auth._webauthn_stepup_serializer,
+    }
+    assert list(factories) == _IDS[1:]
+    for salt, factory in factories.items():
+        assert accepted(factory()) == [(hashlib.sha256, "django-concat", salt.encode())]
 
 
 @pytest.mark.parametrize(("salt", "sign", "load"), _COOKIES[1:], ids=_IDS[1:])
