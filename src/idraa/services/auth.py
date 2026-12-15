@@ -96,11 +96,11 @@ _SIGNER_KWARGS: dict[str, Any] = {"digest_method": hashlib.sha256}
 
 # Verify-only: accepts a SESSION cookie signed before the move to SHA-256, so an
 # upgrade signs nobody out. New cookies are never signed with it. A session ends at
-# most SESSION_TTL (14 days) after login, however much it is used, so this can be
-# removed 14 days after a deployment starts signing with SHA-256 (idraa#351).
-# The short-lived cookies below have no fallback on purpose: they live 5 or 10
-# minutes, and one that is in flight during the upgrade takes the normal "expired"
-# path, where the user starts that one step again.
+# most SESSION_TTL (14 days) after login, however much it is used, so this can go 14
+# days after a release that signs with SHA-1 LAST served requests; a rollback to one
+# restarts the count (idraa#351). The short-lived cookies below have no fallback on
+# purpose: they live 5 or 10 minutes, and one in flight during the upgrade takes the
+# normal "expired" path, where the user starts that one step again.
 _SESSION_SHA1_FALLBACK: dict[str, Any] = {"digest_method": hashlib.sha1}
 
 

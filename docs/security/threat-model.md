@@ -151,10 +151,11 @@ docstring).
 ## 3. B2 — Unauthenticated ↔ authenticated (session)
 
 - **S/T**: session cookie `idraa_session`, `itsdangerous.URLSafeSerializer`
-  signed (`services/auth.py:28,111-127`) with HMAC-SHA256 (since 2026-12; the short-lived MFA,
+  signed (`services/auth.py:28,93-138`) with HMAC-SHA256 (since 2026-12; the short-lived MFA,
   WebAuthn and TOTP cookies likewise). A session cookie that an earlier release signed with
   HMAC-SHA1 is still accepted, so an upgrade signs nobody out: verify only, session salt only,
-  removable 14 days after a deployment starts signing with SHA-256 (#351). Cookie attributes —
+  removable 14 days after a release that signs with SHA-1 last served requests, counted again
+  from any rollback (#351). Cookie attributes —
   `httponly`, `samesite=lax`, `secure` in prod — set in `set_session_cookie`
   (`services/auth.py:340-364`). `SessionMiddleware.dispatch` (`middleware/session.py:33-64`)
   unsigns and loads `AuthSession`+`User` before any route runs, ASGI-wide —

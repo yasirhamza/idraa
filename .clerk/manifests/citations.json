@@ -193,7 +193,7 @@
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 29, "pattern": "SESSION_TTL = timedelta(days=14)", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 40, "pattern": "_HASH_POOL: ThreadPoolExecutor | None = None", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 76, "pattern": "_DUMMY_PW_HASH = hash_password(\"unused-enumeration-blocker\")", "regex": false},
-  {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 111, "pattern": "def _serializer() -> URLSafeSerializer:", "regex": false},
+  {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 93, "pattern": "# Every signed cookie uses SHA-256. itsdangerous applies digest_method to both the", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 321, "pattern": "async def create_session(db: AsyncSession, user_id: uuid.UUID, ip: str | None) -> AuthSession:", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 334, "pattern": "reauthenticated_at=now,  # login IS a re-auth (design §Step-up)", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": "src/idraa/services/auth.py", "line": 340, "pattern": "def set_session_cookie(response: Response, session_id: uuid.UUID) -> None:", "regex": false},

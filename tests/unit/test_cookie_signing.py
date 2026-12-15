@@ -75,6 +75,23 @@ def test_old_sha1_session_cookie_is_accepted() -> None:
     assert auth.unsign_session_id(old) == _ID
 
 
+def test_accepted_constructions_are_exactly_these() -> None:
+    """The whole accept list: one SHA-1 entry, for the session cookie, and no other scheme."""
+
+    def accepted(
+        serializer: URLSafeSerializer | URLSafeTimedSerializer,
+    ) -> list[tuple[object, str, bytes]]:
+        return [(u.digest_method, u.key_derivation, u.salt) for u in serializer.iter_unsigners()]
+
+    assert accepted(auth._serializer()) == [
+        (hashlib.sha256, "django-concat", b"rf-session"),
+        (hashlib.sha1, "django-concat", b"rf-session"),
+    ]
+    for salt in _IDS[1:]:
+        timed = auth._timed_serializer(salt)
+        assert accepted(timed) == [(hashlib.sha256, "django-concat", salt.encode())]
+
+
 @pytest.mark.parametrize(("salt", "sign", "load"), _COOKIES[1:], ids=_IDS[1:])
 def test_short_lived_cookies_have_no_sha1_fallback(
     salt: str, sign: Callable[[], str], load: Callable[[str], object]
@@ -96,14 +113,11 @@ def test_tampered_session_cookie_is_refused(digest: Callable[..., Any]) -> None:
 
 
 @pytest.mark.parametrize("digest", [hashlib.sha256, hashlib.sha1], ids=["sha256", "sha1"])
-@pytest.mark.parametrize("signed_for", _IDS)
-@pytest.mark.parametrize("used_as", _IDS)
+@pytest.mark.parametrize(("signed_for", "used_as"), [(a, b) for a in _IDS for b in _IDS if a != b])
 def test_salts_still_separate_purposes(
     signed_for: str, used_as: str, digest: Callable[..., Any]
 ) -> None:
     """A signature made for one purpose never verifies for another, with either digest."""
-    if signed_for == used_as:
-        return
     _, sign, load = _COOKIES[_IDS.index(used_as)]
     # The payload the target loader expects, signed under the other purpose's key.
     assert load(_resign(sign(), signed_for, digest)) is None
