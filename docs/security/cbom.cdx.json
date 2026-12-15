@@ -3,9 +3,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
   "serialNumber": "urn:uuid:5a0c6b0e-6f0d-4a55-9d0b-3c2a7f4e1b90",
-  "version": 1,
+  "version": 2,
   "metadata": {
-    "timestamp": "2026-12-14T17:56:56Z",
+    "timestamp": "2026-12-15T12:00:00Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -67,7 +67,7 @@
       },
       {
         "name": "idraa:cbom:security-level-convention",
-        "value": "classicalSecurityLevel in bits. nistQuantumSecurityLevel: 0 for public-key algorithms a cryptographically relevant quantum computer breaks; keyed symmetric constructions by key-search equivalence (128-bit 1, 192-bit 3, 256-bit 5; 160-bit rated 1); password hashes and key-derivation functions by search of their output length, on the same scale; unkeyed digests by collision search (SHA-256 2, SHA-384 4; MD5 and unkeyed SHA-1 meet no category and are rated 0 with no classical level asserted). Levels describe the algorithm and parameter set, not the entropy of operator- or user-chosen inputs."
+        "value": "classicalSecurityLevel in bits. nistQuantumSecurityLevel: 0 for public-key algorithms a cryptographically relevant quantum computer breaks; ML-DSA by the category FIPS 204 claims for each parameter set (ML-DSA-44 2, ML-DSA-65 3, ML-DSA-87 5); keyed symmetric constructions by key-search equivalence (128-bit 1, 192-bit 3, 256-bit 5; 160-bit rated 1); password hashes and key-derivation functions by search of their output length, on the same scale; unkeyed digests by collision search (SHA-256 2, SHA-384 4; MD5 and unkeyed SHA-1 meet no category and are rated 0 with no classical level asserted). Levels describe the algorithm and parameter set, not the entropy of operator- or user-chosen inputs."
       },
       {
         "name": "idraa:cbom:excluded",
@@ -637,6 +637,144 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "alg:ml-dsa-65",
+      "name": "ML-DSA-65",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "ML-DSA",
+          "parameterSetIdentifier": "65",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "REGISTRATION_ALGORITHMS, registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -49; first entry of pubKeyCredParams as emitted"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "REGISTRATION_ALGORITHMS in src/idraa/services/webauthn_service.py (application list, offered and enforced)"
+        },
+        {
+          "name": "idraa:cbom:note",
+          "value": "FIPS 204; public key 1952 bytes, signature 3309 bytes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:ml-dsa-87",
+      "name": "ML-DSA-87",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "ML-DSA",
+          "parameterSetIdentifier": "87",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "REGISTRATION_ALGORITHMS, registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -50; second entry of pubKeyCredParams as emitted"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "REGISTRATION_ALGORITHMS in src/idraa/services/webauthn_service.py (application list, offered and enforced)"
+        },
+        {
+          "name": "idraa:cbom:note",
+          "value": "FIPS 204; public key 2592 bytes, signature 4627 bytes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg:ml-dsa-44",
+      "name": "ML-DSA-44",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "ML-DSA",
+          "parameterSetIdentifier": "44",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 2
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/idraa/services/webauthn_service.py",
+            "symbol": "REGISTRATION_ALGORITHMS, registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -48; third entry of pubKeyCredParams as emitted"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "idraa:cbom:usage",
+          "value": "security"
+        },
+        {
+          "name": "idraa:cbom:parameter-source",
+          "value": "REGISTRATION_ALGORITHMS in src/idraa/services/webauthn_service.py (application list, offered and enforced)"
+        },
+        {
+          "name": "idraa:cbom:note",
+          "value": "FIPS 204; public key 1312 bytes, signature 2420 bytes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "alg:ed25519",
       "name": "Ed25519",
       "cryptoProperties": {
@@ -662,8 +800,8 @@
         "occurrences": [
           {
             "location": "src/idraa/services/webauthn_service.py",
-            "symbol": "registration_options, verify_registration, verify_authentication",
-            "additionalContext": "COSE alg -8 (EdDSA); first entry of pubKeyCredParams as emitted"
+            "symbol": "REGISTRATION_ALGORITHMS, registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -8 (EdDSA); fourth entry of pubKeyCredParams as emitted"
           }
         ]
       },
@@ -674,7 +812,7 @@
         },
         {
           "name": "idraa:cbom:parameter-source",
-          "value": "webauthn default_supported_pub_key_algs (application passes no override)"
+          "value": "REGISTRATION_ALGORITHMS in src/idraa/services/webauthn_service.py (application list, offered and enforced)"
         }
       ]
     },
@@ -705,8 +843,8 @@
         "occurrences": [
           {
             "location": "src/idraa/services/webauthn_service.py",
-            "symbol": "registration_options, verify_registration, verify_authentication",
-            "additionalContext": "COSE alg -7 (ES256); second entry of pubKeyCredParams as emitted"
+            "symbol": "verify_authentication",
+            "additionalContext": "COSE alg -7 (ES256); verifies logins and step-up with passkeys registered before the algorithm left the registration list; not offered, and refused at registration"
           }
         ]
       },
@@ -717,11 +855,15 @@
         },
         {
           "name": "idraa:cbom:parameter-source",
-          "value": "webauthn default_supported_pub_key_algs (application passes no override)"
+          "value": "the COSE alg of the stored credential key"
         },
         {
           "name": "idraa:cbom:note",
           "value": "the library maps the COSE crv of an EC2 key to P-256, P-384 or P-521; P-256 is the curve ES256 authenticators use"
+        },
+        {
+          "name": "idraa:cbom:lifecycle",
+          "value": "verification of existing credentials only"
         }
       ]
     },
@@ -752,8 +894,8 @@
         "occurrences": [
           {
             "location": "src/idraa/services/webauthn_service.py",
-            "symbol": "registration_options, verify_registration, verify_authentication",
-            "additionalContext": "COSE alg -257 (RS256); third entry of pubKeyCredParams as emitted"
+            "symbol": "REGISTRATION_ALGORITHMS, registration_options, verify_registration, verify_authentication",
+            "additionalContext": "COSE alg -257 (RS256); fifth entry of pubKeyCredParams as emitted"
           }
         ]
       },
@@ -764,7 +906,7 @@
         },
         {
           "name": "idraa:cbom:parameter-source",
-          "value": "webauthn default_supported_pub_key_algs (application passes no override)"
+          "value": "REGISTRATION_ALGORITHMS in src/idraa/services/webauthn_service.py (application list, offered and enforced)"
         },
         {
           "name": "idraa:cbom:note",
@@ -973,12 +1115,24 @@
       "type": "cryptographic-asset",
       "bom-ref": "proto:webauthn",
       "name": "WebAuthn relying party (W3C Web Authentication)",
-      "description": "Passkey registration, login and step-up. Signature algorithms accepted at registration are limited to the three the library offers by default; authentication verifies with the algorithm of the stored credential key.",
+      "description": "Passkey registration, login and step-up. The application sets the list of signature algorithms offered and accepted at registration; authentication verifies with the algorithm of the stored credential key.",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
           "type": "other",
           "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:ml-dsa-65"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:ml-dsa-87"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:ml-dsa-44"
+            },
             {
               "type": "algorithm",
               "ref": "alg:ed25519"
@@ -1007,7 +1161,7 @@
           {
             "location": "src/idraa/services/webauthn_service.py",
             "symbol": "registration_options, verify_registration, authentication_options, verify_authentication",
-            "additionalContext": "resident key required, user verification required; pubKeyCredParams -8, -7, -257; attestation conveyance 'none' (library default)"
+            "additionalContext": "resident key required, user verification required; pubKeyCredParams -49, -50, -48, -8, -257; attestation conveyance 'none' (library default)"
           },
           {
             "location": "src/idraa/services/webauthn_challenge.py",
@@ -1028,7 +1182,7 @@
       "properties": [
         {
           "name": "idraa:cbom:note",
-          "value": "webauthn 3.0.1 also implements ML-DSA-44/65/87 (COSE -48/-49/-50); they are not in its default list and the application does not enable them"
+          "value": "the server refuses a registration whose key is outside the list, does not load, or is not of the type its COSE alg names"
         },
         {
           "name": "idraa:cbom:attestation",
@@ -1673,7 +1827,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "mat:passkey-public-key",
       "name": "Passkey credential public keys",
-      "description": "Ed25519, ECDSA P-256 or RSA public key, whichever the authenticator chose from the offered list. The private key never leaves the authenticator.",
+      "description": "ML-DSA, Ed25519 or RSA public key, whichever the authenticator chose from the offered list; ECDSA P-256 for passkeys registered before that algorithm left the list. The private key never leaves the authenticator.",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
@@ -1681,6 +1835,18 @@
           "state": "active",
           "format": "COSE_Key (CBOR)",
           "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:ml-dsa-65"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:ml-dsa-87"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:ml-dsa-44"
+            },
             {
               "type": "algorithm",
               "ref": "alg:ed25519"
@@ -1707,6 +1873,11 @@
             "location": "src/idraa/models/mfa.py",
             "symbol": "WebAuthnCredential.public_key",
             "additionalContext": "stored column"
+          },
+          {
+            "location": "src/idraa/services/mfa_enrollment.py",
+            "symbol": "credential_views",
+            "additionalContext": "decoded to show the algorithm on the account security page"
           }
         ]
       }
@@ -1916,6 +2087,9 @@
         "alg:aes-128-cbc",
         "alg:sha256",
         "alg:sha384",
+        "alg:ml-dsa-65",
+        "alg:ml-dsa-87",
+        "alg:ml-dsa-44",
         "alg:ed25519",
         "alg:ecdsa-p256-sha256",
         "alg:rsassa-pkcs1-sha256",
@@ -1981,6 +2155,9 @@
         "alg:hkdf-sha256",
         "alg:aes-128-cbc",
         "alg:hmac-sha256",
+        "alg:ml-dsa-65",
+        "alg:ml-dsa-87",
+        "alg:ml-dsa-44",
         "alg:ed25519",
         "alg:ecdsa-p256-sha256",
         "alg:rsassa-pkcs1-sha256"
@@ -2035,6 +2212,9 @@
         "lib:cryptography",
         "lib:pyopenssl",
         "lib:cpython-stdlib",
+        "alg:ml-dsa-65",
+        "alg:ml-dsa-87",
+        "alg:ml-dsa-44",
         "alg:ed25519",
         "alg:ecdsa-p256-sha256",
         "alg:rsassa-pkcs1-sha256",
@@ -2074,6 +2254,9 @@
     {
       "ref": "proto:webauthn",
       "dependsOn": [
+        "alg:ml-dsa-65",
+        "alg:ml-dsa-87",
+        "alg:ml-dsa-44",
         "alg:ed25519",
         "alg:ecdsa-p256-sha256",
         "alg:rsassa-pkcs1-sha256",
