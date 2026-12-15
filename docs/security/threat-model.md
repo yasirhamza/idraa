@@ -191,7 +191,15 @@ docstring).
   fires reliably.
 - **E**: MFA — TOTP (pyotp, single-use-per-step replay guard,
   `services/totp.py:21-55`) and WebAuthn/passkeys
-  (`services/webauthn_service.py:66-142`) both live. **WebAuthn challenge
+  (`services/webauthn_service.py:175-245`) both live. **Passkey algorithms (2026-12):** new
+  passkeys must use an algorithm on the application's own list (`REGISTRATION_ALGORITHMS`: ML-DSA-65,
+  ML-DSA-87, ML-DSA-44, Ed25519, RS256). The list is the offer and the server-side check, so a
+  client that ignores the offer and returns ES256 gets a 400; a key that does not load, or is not
+  of the type its COSE `alg` names, is refused too. Login and step-up take the algorithm from the
+  STORED key, never from the request, and have no allow-list, so ES256 passkeys registered
+  earlier keep working. No policy value requires a passkey specifically (`mfa_policy` is
+  `required` or `optional`, and an authenticator app satisfies `required`), so a device without
+  an accepted algorithm does not lock its user out. **WebAuthn challenge
   single-use (advisory GHSA-46jj-823j-mjj9 B5, 2026-09):** challenges are
   stateless signed cookies, and `sign_count_ok` must allow 0 → 0 (platform
   authenticators never increment), so a captured (assertion, challenge cookie)
@@ -209,7 +217,7 @@ docstring).
   (`services/auth.py::load_webauthn_stepup_challenge` compares `sess.id.hex`),
   so a captured step-up ceremony cannot stamp a different session of the same
   user. `user_has_strong_factor`
-  (`services/mfa_enrollment.py:18-29`) accepts either.
+  (`services/mfa_enrollment.py:19-30`) accepts either.
   `EnrollmentGuardMiddleware` (`middleware/enrollment_guard.py:36-54`)
   force-redirects unenrolled users to `/account/security` when the effective
   MFA policy is `required`. **Recovery-code single-use (finding B6, 2026-08-15):** a
@@ -229,7 +237,7 @@ docstring).
   instance. The hosted UAT closes that window with B0 (`/setup` is not in `EXEMPT_PATHS`); a
   self-hosted install without the pre-gate must finish `/setup` before exposing the port.
 - **E/R (factor reset: admin UI and operator CLI, idraa#256)**: both paths run `reset_user_mfa`
-  (`services/mfa_enrollment.py:61-84`: deletes the user's passkeys, TOTP and recovery codes and
+  (`services/mfa_enrollment.py:62-85`: deletes the user's passkeys, TOTP and recovery codes and
   clears `mfa_enrolled_at`), then `revoke_user_sessions` (`services/auth.py:472-482`: deletes
   every `AuthSession` row of the user, so the next request is anonymous), and write
   `user.mfa_admin_reset` and `user.sessions_revoked` rows; neither path sets or reveals a
@@ -1188,16 +1196,21 @@ uv run python -c "import sys; from cyclonedx.schema import SchemaVersion; from c
 
 **Quantum-vulnerable assets.** The file marks these with a `nistQuantumSecurityLevel` of 0 (its
 convention for the level of every other algorithm is stated in `metadata.properties`). The
-public-key algorithms at level 0 are the passkey signature algorithms and nothing else:
+public-key algorithms at level 0 are three passkey signature algorithms and nothing else:
 
 | Asset (`bom-ref`) | Algorithm | Where | Why it is in use |
 |---|---|---|---|
-| `alg:ed25519` | Ed25519 (COSE -8) | `src/idraa/services/webauthn_service.py` | Offered and accepted for passkeys by the `webauthn` library default |
-| `alg:ecdsa-p256-sha256` | ECDSA P-256 with SHA-256 (COSE -7) | same | same |
-| `alg:rsassa-pkcs1-sha256` | RSASSA-PKCS1-v1_5 with SHA-256 (COSE -257) | same | same |
+| `alg:ed25519` | Ed25519 (COSE -8) | `src/idraa/services/webauthn_service.py` | On the application's registration list, after the ML-DSA parameter sets, for authenticators without ML-DSA |
+| `alg:ecdsa-p256-sha256` | ECDSA P-256 with SHA-256 (COSE -7) | same | Verification only, for passkeys registered before it left the list; new ones are refused |
+| `alg:rsassa-pkcs1-sha256` | RSASSA-PKCS1-v1_5 with SHA-256 (COSE -257) | same | As Ed25519 |
 
-These verify authentication signatures at the moment of login; no stored ciphertext or
-long-lived confidentiality depends on them. The application implements no key exchange and
+New passkeys are offered ML-DSA-65, ML-DSA-87 and ML-DSA-44 (FIPS 204; COSE -49, -50, -48)
+first; `alg:ml-dsa-65`, `alg:ml-dsa-87` and `alg:ml-dsa-44` are the post-quantum signature
+algorithms in the inventory. Which one a passkey uses is the authenticator's choice from the
+list, and the account security page shows it for each passkey.
+
+The three in the table verify authentication signatures at the moment of login; no stored
+ciphertext or long-lived confidentiality depends on them. The application implements no key exchange and
 no public-key encryption. Everything else in the inventory is symmetric or hash-based:
 Argon2id, HMAC-SHA256, HMAC-SHA1 (signed cookies and TOTP, by library default), HKDF-SHA256,
 Fernet (AES-128-CBC with HMAC-SHA256), SHA-256 / SHA-384 digests and, with PostgreSQL, the

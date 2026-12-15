@@ -36,7 +36,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from playwright.async_api import async_playwright
+from playwright.async_api import Dialog, async_playwright
 
 
 @pytest.mark.e2e
@@ -95,6 +95,33 @@ async def test_passkey_register_then_usernameless_login(
         await page.wait_for_selector("#passkey-section button:has-text('Remove')", timeout=10_000)
         content = await page.content()
         assert "My Passkey" in content
+        # The virtual authenticator is free to pick any offered algorithm, but
+        # never the one that is no longer offered.
+        assert "ES256" not in content
+
+        # --- A device that supports none of the offered algorithms. The virtual
+        # authenticator cannot play that part, so the browser call is stubbed. ---
+        messages: list[str] = []
+
+        async def _on_dialog(dialog: Dialog) -> None:
+            messages.append(dialog.message)
+            await dialog.accept()
+
+        page.on("dialog", _on_dialog)
+        for name in ("NotSupportedError", "NotAllowedError"):
+            await page.evaluate(
+                """name => { navigator.credentials.create =
+                     () => Promise.reject(new DOMException("browser text", name)); }""",
+                name,
+            )
+            async with page.expect_event("dialog"):
+                await page.click("text=Add a passkey")
+        assert len(messages) == 2
+        for message in messages:
+            assert "does not support a passkey algorithm that is accepted here" in message
+            assert "password and an authenticator app" in message
+        assert "cancelled or timed out" in messages[1]
+        page.remove_listener("dialog", _on_dialog)
 
         # --- Regenerate recovery codes (stamps mfa_enrolled_at alongside the
         # passkey; also exercises a second boosted-form round-trip). ---

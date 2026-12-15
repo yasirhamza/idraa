@@ -275,7 +275,7 @@ async def passkey_register_verify(
     try:
         reg = webauthn_service.verify_registration(payload["credential"], challenge)
     except Exception as exc:  # any bad/tampered ceremony → 400, not 500
-        return _json_error(f"verification failed: {type(exc).__name__}")
+        return _json_error(webauthn_service.registration_error_message(exc))
     # S3: claim the challenge BEFORE any ORM mutation (the credential add +
     # flush below is the first mutation). B5 (advisory GHSA-46jj-823j-mjj9):
     # on HEAD a plain replay already 400s on the credential_id UNIQUE

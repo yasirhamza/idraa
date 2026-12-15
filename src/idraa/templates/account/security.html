@@ -30,9 +30,13 @@
   <section class="card bg-surface-0 p-4" id="passkey-section">
     <h2 class="font-semibold">Passkeys</h2>
     <ul>{% for p in passkeys %}<li>{{ p.nickname }}
+      <span class="text-sm text-ink-2">{{ p.algorithm }}</span>
       <form method="post" action="/account/security/passkey/{{ p.id }}/delete" class="inline">
         {{ csrf_field() }}<button class="btn btn-ghost btn-xs" type="submit">Remove</button>
-      </form></li>{% endfor %}</ul>
+      </form>
+      {% if p.existing_only %}
+      <p class="text-sm text-ink-2">This passkey still works. New passkeys of this type are no longer accepted, so if you remove it you cannot add it back.</p>
+      {% endif %}</li>{% endfor %}</ul>
     {# Inline nickname input, NOT prompt(): a native prompt() dialog steals
        document focus, and WebKit then rejects navigator.credentials.create()
        with NotAllowedError "The document is not focused" on iOS — focus is

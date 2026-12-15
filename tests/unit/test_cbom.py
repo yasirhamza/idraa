@@ -232,6 +232,24 @@ def test_every_crypto_importing_source_file_is_in_the_cbom() -> None:
     )
 
 
+def test_passkey_algorithms_match_the_registration_list() -> None:
+    from idraa.services.webauthn_service import REGISTRATION_ALGORITHMS
+
+    position = ["first", "second", "third", "fourth", "fifth"]
+    contexts: dict[str, str] = {
+        c["bom-ref"]: c["evidence"]["occurrences"][0]["additionalContext"]
+        for c in _components(_bom())
+        if c.get("cryptoProperties", {}).get("algorithmProperties", {}).get("primitive")
+        == "signature"
+    }
+    for index, algorithm in enumerate(REGISTRATION_ALGORITHMS):
+        matches = [t for t in contexts.values() if t.startswith(f"COSE alg {int(algorithm)}")]
+        assert len(matches) == 1, algorithm
+        assert f"{position[index]} entry of pubKeyCredParams" in matches[0]
+    assert len(contexts) == len(REGISTRATION_ALGORITHMS) + 1
+    assert "refused at registration" in contexts["alg:ecdsa-p256-sha256"]
+
+
 def test_level_zero_assets_match_the_threat_model_summary() -> None:
     """Pins the summary in the threat model (section 11a) to the CBOM.
 
