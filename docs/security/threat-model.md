@@ -1,7 +1,8 @@
 # Idraa threat model
 
 This document maps the trust boundaries in `src/idraa/` + `fair_cam/` and its
-Fly.io deployment, and runs a STRIDE pass over each. It is the artifact the
+Fly.io deployment, and runs a STRIDE pass over each. Since 2026-12-18 it also covers
+the path by which code reaches that deployment (§11b). It is the artifact the
 security-auditor persona (`CLAUDE.md` → Review ceremony) consults and updates
 at milestone PR-gates and whenever a change touches a boundary listed below.
 
@@ -63,6 +64,10 @@ disclosure / **D**enial of service / **E**levation of privilege — only the
 rows with a real control or a real residual risk are listed per boundary;
 blank categories means "not a meaningfully distinct risk at this boundary;
 covered by another boundary's row."
+
+A twelfth boundary, B11, is not on the request path and is not in the diagram: the
+development and release path from the developer machine through the repository to the
+deployment (§11b).
 
 ## 2. B1 — Public internet ↔ Fly edge
 
@@ -1233,6 +1238,132 @@ has one conditional security use, which the operator controls and the inventory 
 such: the database driver answers with its legacy MD5 password method if a PostgreSQL server
 asks for it.
 
+## 11b. B11 — Development and release path (developer machine ↔ repository ↔ deployment)
+
+Not on the request path of §1. This is the path by which code and configuration reach the
+running application, and every control in §2–§11 is only as good as the code that is
+deployed, so it is a boundary in its own right. Added 2026-12-18. Two kinds of evidence
+are used: tracked files, cited by line as elsewhere, and GitHub-side settings, which are not
+in the tree and cannot be pinned by the citation manifest (§13). The settings below were
+read from the GitHub API on 2026-12-18 and are re-read at each periodic re-audit.
+`docs/supply-chain.md` describes the same tooling from the dependency side; this section
+does not repeat its detail.
+
+**What is on each side.**
+
+- **Developer/operator machine.** One maintainer account administers the repository and
+  the deployment, and development, review and deployment are all done from that machine.
+  It holds the credentials that act for the maintainer, among them the GitHub CLI's
+  credential, the hosting platform's API token and the DNS provider's API token, kept in
+  the operating system's credential store and not in the working tree, and the review
+  tooling's API key (§12 item 11). Deployment
+  configuration and the deploy wrapper are operator-local files that the repository
+  refuses to track, as are agent and tool state directories and environment files
+  (`scripts/lint_tracked_paths.py:21-69`, run at every commit:
+  `.pre-commit-config.yaml:96-99`).
+- **Coding-agent sessions.** Implementation and review are largely done by coding-agent
+  sessions (the review ceremony's implementers and reviewers; their commits carry a
+  `Co-Authored-By` trailer). A session runs on the developer machine under the
+  developer's operating-system account, so it is on the developer side of this
+  boundary, not a separate principal. What a session may do is set by the operator's
+  agent configuration, which is operator-local. The project's route into `main` is the
+  same for a session's work as for hand-written work: commit hooks, the pre-push gate, a
+  pull request and the required checks.
+- **Repository (GitHub).** `main` is a protected branch: GitHub merges a pull request
+  into it only when three status checks have passed (`ci-success`,
+  `secrets (gitleaks, full history)` and `dependency-review`) on a branch that is up to
+  date with `main`, and it refuses force-pushes to and deletion of `main`. `ci-success`
+  is the aggregator §12 item 12 describes. These rules are repository settings, which
+  the account that administers the repository can change (assumption 1).
+- **CI (GitHub Actions).** Two tracked workflows. Both run with a read-only token
+  (`.github/workflows/ci.yml:22-23`, `.github/workflows/dependency-review.yml:15-16`; the
+  repository's default workflow token permission is also read-only), check out without
+  persisting that token, and trigger on `pull_request` (`.github/workflows/ci.yml:14-15`),
+  never `pull_request_target`, so a pull request from a fork runs without write access.
+  No workflow reads a repository secret (`tests/arch/test_workflows_no_secrets.py`, in
+  the `gate` job), and the repository defines no Actions secret or variable. Every
+  third-party action is pinned to a commit SHA; `zizmor` checks the workflows in the
+  `sast` job (`.github/workflows/ci.yml:62-63`), which `ci-success` needs. The `gate` job
+  runs the local gate script itself (`.github/workflows/ci.yml:45-46`), so CI and the
+  pre-push gate run the same steps from the same file.
+- **Deployment.** No workflow deploys the application or holds a deployment credential:
+  the only image build in CI does not push (`.github/workflows/ci.yml:146-149`). A
+  deployment is a manual act by the operator, on the operator machine. The operator's
+  procedure is to deploy through an operator-local wrapper whose deploy command fetches
+  `origin/main` and checks that commit out afresh for the build, so that what is
+  deployed is a commit on `main` and not the state of a working tree. This is a
+  procedure, not something the platform enforces: the platform accepts a deployment
+  from whoever holds its token (assumption 1). (The wrapper is untracked, so it has no
+  line citation; it was read on the operator machine on 2026-12-18.) The image is built from the hash-pinned
+  lock (`uv sync --frozen --no-dev` in the `Dockerfile`) on a digest-pinned base image.
+  The repository also publishes a static site from a separate branch through GitHub
+  Pages; that site is not the application, and it rests on the same assumptions as the
+  repository.
+
+**STRIDE.**
+
+- **S (acting as the maintainer)**: the credentials that act for the maintainer are held
+  in the operating system's credential store, never in a tracked file, and the scanners
+  in the **I** row exist to keep them out of the repository.
+- **T (code on the way into `main`)**: the required checks above, run by GitHub on its
+  own runners, not on the developer machine; the pre-push stage runs the same gate
+  locally first (`.pre-commit-config.yaml:138-144`). Dependencies are installed from
+  `uv.lock` by hash, and a pull request that introduces a dependency with a known
+  high-severity vulnerability fails `dependency-review`
+  (`.github/dependency-review-config.yml:3`). Changes to the workflows, the gate scripts,
+  their tests and this document are gate-integrity paths under the review ceremony
+  (§12 item 12).
+- **T (`main` on the way to production)**: the deploy procedure above takes its source
+  from `origin/main`; CI has no route to the platform at all.
+- **R**: every commit on `main` after the initial seed is the squash merge of a pull
+  request (re-derived from the first-parent history on 2026-12-18), which GitHub records
+  together with its checks. Agent-written commits name the model in a trailer. A commit
+  hook guards against committing to the project's private archive by mistake: it refuses
+  a commit in a checkout whose `origin` is named as that archive
+  (`.pre-commit-config.yaml:104-107`).
+- **I (secrets leaving the machine)**: gitleaks at commit, over the full history at push
+  (`.pre-commit-config.yaml:79-89`) and again in CI (`.github/workflows/ci.yml:119-136`);
+  GitHub secret scanning with push protection on the repository; the tracked-path
+  denylist above. CI holds no secret, so a workflow run has none to disclose.
+- **E (from CI to the repository or to production)**: a workflow run has a read-only
+  token, no secret and no deployment credential, so code that runs in CI (a pull
+  request's own changes, a dependency, an action) cannot write to the repository or
+  reach the deployment from there.
+
+**Scanners.** Each sees a different thing; none is a substitute for another.
+
+| Scanner | Looks at | Where it acts |
+|---|---|---|
+| gitleaks | committed content, full history | commit and push hooks; required check |
+| GitHub secret scanning | pushed content, provider token formats | push protection; Security tab |
+| `scripts/sca_gate.py` (pip-audit) | the runtime dependency set (`scripts/sca_gate.py:121-125`) | local gate (`scripts/run_local_gate.py:458`), so also the `gate` job |
+| `dependency-review` | dependencies a pull request adds or changes | required check |
+| Dependabot alerts and security updates | the whole lock file, dev dependencies included | Security tab; pull requests (security updates enabled 2026-12-18) |
+| Dependabot version updates | the lock file, the workflows' actions, the base image (`.github/dependabot.yml:5-40`) | monthly pull requests; a release-age cooldown for packages and the base image |
+| CodeQL (GitHub default setup) | first-party code and the workflows | pull requests and a weekly run; Security tab |
+| `ruff` security rules, `zizmor` | first-party Python; the workflows | `sast` job, needed by `ci-success` |
+
+Findings that land in the Security tab are triaged by the maintainer; the checks that
+block a merge are the three required ones.
+
+**Assumptions this boundary rests on.** The repository cannot enforce these itself.
+
+1. The maintainer's machine, its operating-system account, and the maintainer's GitHub,
+   hosting-platform and DNS accounts are under the maintainer's sole control. The
+   controls above check the content of what is pushed and merged; they do not
+   distinguish the maintainer from another holder of the maintainer's credentials.
+2. Agent sessions act within the permissions the operator gives them, and treat text
+   from outside the repository as data, not instruction.
+3. Changes to gate-integrity paths are reviewed before they merge. That is project
+   policy, carried out by the review ceremony.
+4. What is deployed is what `main` holds at that moment, so the checks on the way into
+   `main` are the checks on what reaches production.
+5. GitHub, the hosting platform and the DNS provider enforce branch rules, run workflows
+   and store credentials as they document.
+
+The credentials on the operator machine are part of the operator's deployment inventory
+(§11a, scope), together with their rotation; neither is recorded in this repository.
+
 ## 12. Known gaps / follow-ups
 
 None of these are active vulnerabilities as of this sweep — they're the
@@ -1313,7 +1444,8 @@ watching:
     API key only from the OS keyring (macOS Keychain; on Linux the secret service); the checker
     from the Keychain or, off macOS, from a per-command environment variable. CI never
     holds the key (pinned by `tests/arch/test_workflows_no_secrets.py` since 2026-10-23), and neither tool is a boundary of the running application. Listed so the
-    quarterly re-audit knows the flows exist.
+    quarterly re-audit knows the flows exist. §11b covers the developer machine as a
+    boundary; this item covers only what these two tools send off it.
 12. ~~**Merge-gate integrity (#277)**~~ — **CLOSED 2026-12-12.** Every test this document
     names as a pin blocks a merge only through `ci-success`. It used to fail only when a
     needed job's result was `failure` or `cancelled`, so a needed job that gained a
@@ -1363,7 +1495,7 @@ This is a living document, kept current three ways.
 
 **Reactive (per-PR).** `CLAUDE.md` → Review ceremony → Security-auditor
 persona (operator-local, as is the `security-auditor` skill it loads) requires the security-auditor role to check, at every milestone
-PR-gate and whenever a PR touches a boundary listed in §2–§11, whether this
+PR-gate and whenever a PR touches a boundary listed in §2–§11b, whether this
 document needs updating — and to include that update in the same PR rather
 than deferring it; since #262 every design spec's Risk-assessment table names the boundaries it changes, checked at the plan-gate. A boundary section whose file:line citations no longer
 match the code is itself a finding.
@@ -1393,6 +1525,15 @@ the published post-quantum transition dates change: NIST IR 8547,
 the CA/Browser Forum's certificate requirements, or the browsers' and authenticators' support
 for post-quantum signature and key-exchange algorithms. The drift test catches only part
 of the first trigger; §11a says which part.
+
+**Development and release path (§11b).** Re-read §11b against the tree and against the
+GitHub-side settings (branch protection, the default workflow token permission, the defined
+Actions secrets and variables, and which scanners are enabled) at every periodic re-audit, and
+after any change to a workflow's triggers, permissions or secrets, to branch protection, to
+who can administer the repository, the deployment or the domains, to where or how a deployment is started,
+to where the operator's credentials are kept, or to the set of scanners. The citation manifest
+pins the tracked files §11b cites; it cannot pin a GitHub setting or the untracked deploy
+wrapper, so those are checked by hand each time.
 
 Practical note for re-auditors: the highest-yield check is not "is this
 mechanism still correct" (they usually are) but "did an unrelated edit to a
