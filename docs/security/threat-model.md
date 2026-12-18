@@ -1253,26 +1253,28 @@ does not repeat its detail.
 
 - **Developer/operator machine.** One maintainer account administers the repository and
   the deployment, and development, review and deployment are all done from that machine.
-  It holds the credentials that act for the maintainer: the GitHub CLI's credential and
-  the hosting platform's API token, kept in the operating system's credential store and
-  not in the working tree, and the review tooling's API key (§12 item 11). Deployment
+  It holds the credentials that act for the maintainer, among them the GitHub CLI's
+  credential, the hosting platform's API token and the DNS provider's API token, kept in
+  the operating system's credential store and not in the working tree, and the review
+  tooling's API key (§12 item 11). Deployment
   configuration and the deploy wrapper are operator-local files that the repository
   refuses to track, as are agent and tool state directories and environment files
-  (`scripts/lint_tracked_paths.py:21-31`, run at every commit:
+  (`scripts/lint_tracked_paths.py:21-69`, run at every commit:
   `.pre-commit-config.yaml:96-99`).
 - **Coding-agent sessions.** Implementation and review are largely done by coding-agent
   sessions (the review ceremony's implementers and reviewers; their commits carry a
   `Co-Authored-By` trailer). A session runs on the developer machine under the
   developer's operating-system account, so it is on the developer side of this
   boundary, not a separate principal. What a session may do is set by the operator's
-  agent configuration, which is operator-local. What a session produces reaches `main`
-  only by the same route as hand-written work: commit hooks, the pre-push gate, a pull
-  request and the required checks.
-- **Repository (GitHub).** `main` is a protected branch: a merge requires three status
-  checks to pass (`ci-success`, `secrets (gitleaks, full history)` and
-  `dependency-review`) on a branch that is up to date with `main`, and force-pushes to
-  and deletion of `main` are refused. `ci-success` is the aggregator §12 item 12
-  describes.
+  agent configuration, which is operator-local. The project's route into `main` is the
+  same for a session's work as for hand-written work: commit hooks, the pre-push gate, a
+  pull request and the required checks.
+- **Repository (GitHub).** `main` is a protected branch: GitHub merges a pull request
+  into it only when three status checks have passed (`ci-success`,
+  `secrets (gitleaks, full history)` and `dependency-review`) on a branch that is up to
+  date with `main`, and it refuses force-pushes to and deletion of `main`. `ci-success`
+  is the aggregator §12 item 12 describes. These rules are repository settings, which
+  the account that administers the repository can change (assumption 1).
 - **CI (GitHub Actions).** Two tracked workflows. Both run with a read-only token
   (`.github/workflows/ci.yml:22-23`, `.github/workflows/dependency-review.yml:15-16`; the
   repository's default workflow token permission is also read-only), check out without
@@ -1283,17 +1285,20 @@ does not repeat its detail.
   third-party action is pinned to a commit SHA; `zizmor` checks the workflows in the
   `sast` job (`.github/workflows/ci.yml:62-63`), which `ci-success` needs. The `gate` job
   runs the local gate script itself (`.github/workflows/ci.yml:45-46`), so CI and the
-  pre-push gate cannot check different things.
+  pre-push gate run the same steps from the same file.
 - **Deployment.** No workflow deploys the application or holds a deployment credential:
   the only image build in CI does not push (`.github/workflows/ci.yml:146-149`). A
-  deployment is a manual act by the operator, on the operator machine, through the
-  operator-local wrapper. The wrapper fetches `origin/main` and builds from a fresh
-  checkout of that commit, not from the caller's working tree, so what is deployed is a
-  commit on `main`. (The wrapper is untracked, so it has no line citation; its behaviour
-  was read on the operator machine on 2026-12-18.) The image is built from the hash-pinned
+  deployment is a manual act by the operator, on the operator machine. The operator's
+  procedure is to deploy through an operator-local wrapper whose deploy command fetches
+  `origin/main` and checks that commit out afresh for the build, so that what is
+  deployed is a commit on `main` and not the state of a working tree. This is a
+  procedure, not something the platform enforces: the platform accepts a deployment
+  from whoever holds its token (assumption 1). (The wrapper is untracked, so it has no
+  line citation; it was read on the operator machine on 2026-12-18.) The image is built from the hash-pinned
   lock (`uv sync --frozen --no-dev` in the `Dockerfile`) on a digest-pinned base image.
   The repository also publishes a static site from a separate branch through GitHub
-  Pages; that site is not the application.
+  Pages; that site is not the application, and it rests on the same assumptions as the
+  repository.
 
 **STRIDE.**
 
@@ -1308,18 +1313,17 @@ does not repeat its detail.
   (`.github/dependency-review-config.yml:3`). Changes to the workflows, the gate scripts,
   their tests and this document are gate-integrity paths under the review ceremony
   (§12 item 12).
-- **T (`main` on the way to production)**: the deploy builds from `origin/main` only,
-  as above; there is no second route by which a build reaches the platform from CI.
+- **T (`main` on the way to production)**: the deploy procedure above takes its source
+  from `origin/main`; CI has no route to the platform at all.
 - **R**: every commit on `main` after the initial seed is the squash merge of a pull
   request (re-derived from the first-parent history on 2026-12-18), which GitHub records
-  together with its checks. Agent-written commits name the model in a trailer.
+  together with its checks. Agent-written commits name the model in a trailer. A commit
+  hook keeps work on the public repository: it refuses a commit in a checkout whose
+  `origin` is named as the project's private archive (`.pre-commit-config.yaml:104-107`).
 - **I (secrets leaving the machine)**: gitleaks at commit, over the full history at push
-  (`.pre-commit-config.yaml:84-89`) and again in CI (`.github/workflows/ci.yml:119-136`);
+  (`.pre-commit-config.yaml:79-89`) and again in CI (`.github/workflows/ci.yml:119-136`);
   GitHub secret scanning with push protection on the repository; the tracked-path
-  denylist above; and a commit hook that refuses a commit in a checkout whose `origin` is
-  the project's private archive rather than the public repository
-  (`.pre-commit-config.yaml:104-107`). CI holds no secret, so a workflow run has none to
-  disclose.
+  denylist above. CI holds no secret, so a workflow run has none to disclose.
 - **E (from CI to the repository or to production)**: a workflow run has a read-only
   token, no secret and no deployment credential, so code that runs in CI (a pull
   request's own changes, a dependency, an action) cannot write to the repository or
@@ -1334,7 +1338,7 @@ does not repeat its detail.
 | `scripts/sca_gate.py` (pip-audit) | the runtime dependency set (`scripts/sca_gate.py:121-125`) | local gate (`scripts/run_local_gate.py:458`), so also the `gate` job |
 | `dependency-review` | dependencies a pull request adds or changes | required check |
 | Dependabot alerts and security updates | the whole lock file, dev dependencies included | Security tab; pull requests (security updates enabled 2026-12-18) |
-| Dependabot version updates | the lock file, the workflows' actions, the base image (`.github/dependabot.yml:5`) | monthly pull requests; a release-age cooldown for packages and the base image |
+| Dependabot version updates | the lock file, the workflows' actions, the base image (`.github/dependabot.yml:5-40`) | monthly pull requests; a release-age cooldown for packages and the base image |
 | CodeQL (GitHub default setup) | first-party code and the workflows | pull requests and a weekly run; Security tab |
 | `ruff` security rules, `zizmor` | first-party Python; the workflows | `sast` job, needed by `ci-success` |
 
@@ -1343,13 +1347,12 @@ block a merge are the three required ones.
 
 **Assumptions this boundary rests on.** The repository cannot enforce these itself.
 
-1. The maintainer's machine, its operating-system account, and the maintainer's GitHub
-   and hosting-platform accounts are under the maintainer's sole control. The controls
-   above examine what is pushed and merged; they treat whoever holds those credentials
-   as the maintainer.
-2. Agent sessions act within the permissions the operator gives them. Text a session
-   reads from outside the repository (issue and pull-request text, dependency contents,
-   web pages) is data for it, not instruction.
+1. The maintainer's machine, its operating-system account, and the maintainer's GitHub,
+   hosting-platform and DNS accounts are under the maintainer's sole control. The
+   controls above check the content of what is pushed and merged; they do not
+   distinguish the maintainer from another holder of the maintainer's credentials.
+2. Agent sessions act within the permissions the operator gives them, and treat text
+   from outside the repository as data, not instruction.
 3. Changes to gate-integrity paths are reviewed before they merge. That is project
    policy, carried out by the review ceremony.
 4. What is deployed is what `main` holds at that moment, so the checks on the way into
@@ -1491,7 +1494,7 @@ This is a living document, kept current three ways.
 
 **Reactive (per-PR).** `CLAUDE.md` → Review ceremony → Security-auditor
 persona (operator-local, as is the `security-auditor` skill it loads) requires the security-auditor role to check, at every milestone
-PR-gate and whenever a PR touches a boundary listed in §2–§11, whether this
+PR-gate and whenever a PR touches a boundary listed in §2–§11b, whether this
 document needs updating — and to include that update in the same PR rather
 than deferring it; since #262 every design spec's Risk-assessment table names the boundaries it changes, checked at the plan-gate. A boundary section whose file:line citations no longer
 match the code is itself a finding.

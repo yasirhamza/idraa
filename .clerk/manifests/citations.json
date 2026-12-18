@@ -12,7 +12,7 @@
   {"doc": "docs/security/threat-model.md", "file": ".github/workflows/ci.yml", "line": 146, "pattern": "- uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": ".github/workflows/ci.yml", "line": 216, "pattern": "- name: Fail if any needed job did not succeed", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": ".github/workflows/dependency-review.yml", "line": 15, "pattern": "permissions:", "regex": false},
-  {"doc": "docs/security/threat-model.md", "file": ".pre-commit-config.yaml", "line": 84, "pattern": "alias: gitleaks-full-history", "regex": false},
+  {"doc": "docs/security/threat-model.md", "file": ".pre-commit-config.yaml", "line": 79, "pattern": "- repo: https://github.com/gitleaks/gitleaks", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": ".pre-commit-config.yaml", "line": 96, "pattern": "- id: tracked-path-denylist", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": ".pre-commit-config.yaml", "line": 104, "pattern": "- id: check-canonical-remote", "regex": false},
   {"doc": "docs/security/threat-model.md", "file": ".pre-commit-config.yaml", "line": 138, "pattern": "- id: local-verification-gate", "regex": false},
