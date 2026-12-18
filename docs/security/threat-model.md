@@ -1318,8 +1318,9 @@ does not repeat its detail.
 - **R**: every commit on `main` after the initial seed is the squash merge of a pull
   request (re-derived from the first-parent history on 2026-12-18), which GitHub records
   together with its checks. Agent-written commits name the model in a trailer. A commit
-  hook keeps work on the public repository: it refuses a commit in a checkout whose
-  `origin` is named as the project's private archive (`.pre-commit-config.yaml:104-107`).
+  hook guards against committing to the project's private archive by mistake: it refuses
+  a commit in a checkout whose `origin` is named as that archive
+  (`.pre-commit-config.yaml:104-107`).
 - **I (secrets leaving the machine)**: gitleaks at commit, over the full history at push
   (`.pre-commit-config.yaml:79-89`) and again in CI (`.github/workflows/ci.yml:119-136`);
   GitHub secret scanning with push protection on the repository; the tracked-path
@@ -1357,8 +1358,8 @@ block a merge are the three required ones.
    policy, carried out by the review ceremony.
 4. What is deployed is what `main` holds at that moment, so the checks on the way into
    `main` are the checks on what reaches production.
-5. GitHub and the hosting platform enforce branch rules, run workflows and store
-   credentials as they document.
+5. GitHub, the hosting platform and the DNS provider enforce branch rules, run workflows
+   and store credentials as they document.
 
 The credentials on the operator machine are part of the operator's deployment inventory
 (§11a, scope), together with their rotation; neither is recorded in this repository.
@@ -1529,7 +1530,7 @@ of the first trigger; §11a says which part.
 GitHub-side settings (branch protection, the default workflow token permission, the defined
 Actions secrets and variables, and which scanners are enabled) at every periodic re-audit, and
 after any change to a workflow's triggers, permissions or secrets, to branch protection, to
-who can administer the repository or the deployment, to where or how a deployment is started,
+who can administer the repository, the deployment or the domains, to where or how a deployment is started,
 to where the operator's credentials are kept, or to the set of scanners. The citation manifest
 pins the tracked files §11b cites; it cannot pin a GitHub setting or the untracked deploy
 wrapper, so those are checked by hand each time.
