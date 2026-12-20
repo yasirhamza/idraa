@@ -66,7 +66,7 @@ Full reference: [`.env.example`](.env.example) (copy to `.env`; every variable t
 
 ## Development
 
-Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), Docker Desktop.
+Prerequisites: Python 3.11.5+, [uv](https://docs.astral.sh/uv/), Docker Desktop.
 
 ```bash
 # First-time setup — BOTH pre-commit stages are required
