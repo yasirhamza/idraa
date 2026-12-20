@@ -3,9 +3,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
   "serialNumber": "urn:uuid:5a0c6b0e-6f0d-4a55-9d0b-3c2a7f4e1b90",
-  "version": 3,
+  "version": 4,
   "metadata": {
-    "timestamp": "2026-12-15T18:00:00Z",
+    "timestamp": "2026-12-20T16:00:00Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -80,7 +80,7 @@
       "type": "library",
       "bom-ref": "lib:cpython-stdlib",
       "name": "CPython standard library (hashlib, hmac, secrets, ssl, urllib)",
-      "description": "Interpreter-provided cryptography: hashlib and hmac digests, the secrets CSPRNG interface and the ssl/urllib TLS client. Not a uv.lock package; the interpreter comes from the runtime (requires-python >=3.11; the container image builds from python:3.11-slim).",
+      "description": "Interpreter-provided cryptography: hashlib and hmac digests, the secrets CSPRNG interface and the ssl/urllib TLS client. Not a uv.lock package; the interpreter comes from the runtime (requires-python >=3.11.5; the container image builds from python:3.11-slim).",
       "properties": [
         {
           "name": "idraa:cbom:version-source",
