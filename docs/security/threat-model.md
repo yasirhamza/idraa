@@ -254,12 +254,12 @@ docstring).
   to the same dedicated pool. A lost claim audits `user.recovery_code_claim_lost`
   (§11) and rejects; the caller additionally audits `user.login_mfa_failed` /
   `user.step_up_failed`, so a lost claim emits TWO rows by design.
-- **S (malformed passkey id, 2026-12):** a `rawId` that is not base64url text is refused with a
+- **S (malformed passkey id, 2026-12):** a `rawId` that cannot be decoded is refused with a
   400 before any lookup. The login route counts it toward the per-source throttle
-  (`routes/auth.py:391-394`), the step-up route audits it (`routes/step_up.py:259-262`); before
+  (`routes/auth.py:391-394`), the step-up route audits it (`routes/step_up.py:260-263`); before
   this it was an uncounted 500.
 - **S (open redirect):** every `next` target passes `safe_next` (`routes/deps.py:207-222`), which
-  accepts only a same-origin absolute path. It refuses `//`, `/\` and, since 2026-12, any control
+  accepts only a same-origin absolute path. It refuses `//`, `/\` and, since 2026-12, any ASCII control
   character: URL parsers drop tab, LF and CR, so `/<tab>/host` reached the passkey step-up
   script's `window.location.assign` as `//host`.
 - **S/E (first-run bootstrap)**: while no user exists, `setup_guard` (§6) sends every
@@ -396,7 +396,7 @@ docstring).
   `POST /fx-rates`, and the four admin-only SME-directory mutations
   new/edit/archive/unarchive), 6 credential changes
   (`routes/mfa.py:96,136,190,232,259,337`). Re-verification
-  (`routes/step_up.py:90-336`) is throttled per route (§3 D/brute-force; five failed attempts there
+  (`routes/step_up.py:90-337`) is throttled per route (§3 D/brute-force; five failed attempts there
   also lock `/login`, which the passkey route avoids on purpose) and stamps `reauthenticated_at`;
   login itself counts as a re-auth (`create_session`, `services/auth.py:334`).
 - **Finding B1 — the settings write is never disarmed (2026-09).** The global
@@ -448,11 +448,12 @@ docstring).
   `POST /logout` (`routes/auth.py:476-480`, takes `user: User | None =
   Depends(current_user)` — no-op on an already-logged-out session, correct
   by design) and `/setup` (`routes/setup.py:59`), whose only first-run check is its own
-  `_has_any_user` re-check (`routes/setup.py:76-77`): the outer `setup_guard`
+  `_has_any_user` re-check (`routes/setup.py:83-84`): the outer `setup_guard`
   (`app.py:1248-1282`) allowlists `/setup` (`app.py:851-854`) and never blocks it.
-  That re-check and the insert are serialised by `acquire_write_lock` (`db.py:159`), taken
+  That re-check and the insert are serialised by `acquire_write_lock` (`db.py:163`), taken
   before the count, so of two simultaneous submissions one creates the organization and admin
-  and the other is redirected. Before 2026-12 both could succeed on SQLite, because SQLAlchemy's
+  and the other is redirected (or, if its wait exceeds `sqlite_busy_timeout_ms`, gets an error
+  and creates nothing). Once a user exists the route takes no lock. Before 2026-12 both could succeed on SQLite, because SQLAlchemy's
   `SERIALIZABLE` option takes no write lock there.
 - **Doc-drift flag — RESOLVED 2026-08-05**: `CLAUDE.md`'s scope-discipline
   section named three roles ("analyst / reviewer / admin"); the code has
@@ -576,7 +577,7 @@ docstring).
     same line as the call — the checker enforces a non-empty reason):
     6 sites rebinding the *current session's own* `user.id` across a
     detached-instance boundary (`routes/mfa.py:148,198,270,348`,
-    `routes/step_up.py:103,317`); 3 sites resolving a user id from a
+    `routes/step_up.py:103,318`); 3 sites resolving a user id from a
     source that's already unforgeable — a server-signed pending-MFA
     cookie (`routes/auth.py:301`) and an already-verified WebAuthn
     credential's owner (`routes/auth.py:426,441` — the B5 replay-audit lookup
@@ -637,7 +638,7 @@ docstring).
   runs 3, users 3, six more with 1–2 each) scope by `select(Organization).first()` — the
   first org row, no ORDER BY (`services/org.py:25-33`) — not by the caller's
   `user.organization_id`. Correct only while exactly one org exists (the sole constructor is
-  `/setup`, `routes/setup.py:105`); all of them pass the checker. Any
+  `/setup`, `routes/setup.py:112`); all of them pass the checker. Any
   multi-tenancy work must replace them, and the three unscoped report selects above, first.
 - **Threat Agent Library canonical catalog is deliberately NOT org-scoped
   (2026-10-01):** `ThreatCommunity` (`models/threat_community.py`) has no

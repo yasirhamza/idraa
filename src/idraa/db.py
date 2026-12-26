@@ -156,7 +156,11 @@ async def get_session() -> AsyncIterator[AsyncSession]:
             raise
 
 
-async def acquire_write_lock(db: AsyncSession, *, key: int = 0) -> None:
+# PostgreSQL advisory-lock key for the /setup check-then-create.
+SETUP_LOCK_KEY = 0
+
+
+async def acquire_write_lock(db: AsyncSession, *, key: int) -> None:
     """Take a transaction-scoped exclusive lock BEFORE a check-then-write read.
 
     Two concurrent requests that read a count and then write can both see "no
@@ -170,7 +174,13 @@ async def acquire_write_lock(db: AsyncSession, *, key: int = 0) -> None:
     a pure lock. The loser waits (bounded by ``PRAGMA busy_timeout``) until the
     winner commits, then reads the winner's row. Postgres:
     ``pg_advisory_xact_lock`` blocks the loser and is released at COMMIT; ``key``
-    namespaces it (0 = the bootstrap lock) and is unused on SQLite.
+    namespaces it and is unused on SQLite. The re-read is fresh only at READ
+    COMMITTED, PostgreSQL's default; the app sets no other level.
+
+    The lock is held until the session commits or rolls back; under ``get_db`` that
+    is after any ``BackgroundTasks``, so commit before scheduling one that writes.
+    If the wait exceeds ``busy_timeout``, SQLite raises ``OperationalError`` and the
+    caller has written nothing.
 
     Call this as the FIRST statement of the transaction: SQLite refuses to upgrade
     a stale read transaction with an immediate ``SQLITE_BUSY``.

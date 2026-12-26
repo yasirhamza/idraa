@@ -254,6 +254,7 @@ async def step_up_passkey_verify(
         return _json_err("challenge expired")
     credential = payload.get("credential")
     if not isinstance(credential, dict) or not credential.get("rawId"):
+        await _audit_failure("malformed credential")
         return _json_err("malformed credential")
     try:
         raw_id = webauthn_service.parse_raw_id(credential)

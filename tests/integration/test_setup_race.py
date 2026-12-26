@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idraa.models.audit_log import AuditLog
@@ -107,3 +107,32 @@ async def test_setup_stays_blocked_after_the_race(client: AsyncClient) -> None:
     )
     assert third.status_code == 303
     assert third.headers["location"] == "/"
+
+
+async def test_seeded_setup_post_does_not_wait_for_the_writer(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Once setup is done, POST /setup only reads: it must not queue behind a writer."""
+    from tests.factories import create_org, create_user
+
+    org = await create_org(db_session)
+    await create_user(db_session, org, email="seeded@race.test")
+    await db_session.commit()
+    await client.get("/setup")
+    token = client.cookies.get("csrf_token")
+    assert token
+
+    await db_session.execute(text("UPDATE users SET id = id WHERE 1 = 0"))  # hold the write lock
+    try:
+        r = await asyncio.wait_for(
+            client.post(
+                "/setup",
+                data=_setup_form("Late Org", "late@race.test", "Late", token),
+                follow_redirects=False,
+            ),
+            timeout=5,
+        )
+    finally:
+        await db_session.rollback()
+    assert r.status_code == 303
+    assert r.headers["location"] == "/"

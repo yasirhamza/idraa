@@ -1,4 +1,4 @@
-"""A ``rawId`` that is not base64url text is a counted 400, never a 500."""
+"""A ``rawId`` that cannot be decoded is a counted 400, never a 500."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ async def test_login_verify_counts_toward_the_source_throttle(
     assert codes == [400, 400, 400, 429]
 
 
-@pytest.mark.parametrize("raw_id", BAD_RAW_IDS, ids=repr)
+@pytest.mark.parametrize("raw_id", [*BAD_RAW_IDS, None, ""], ids=repr)
 async def test_step_up_verify_returns_400_and_is_audited(
     db_session: AsyncSession, admin_client: AsyncClient, raw_id: Any
 ) -> None:
