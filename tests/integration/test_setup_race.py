@@ -123,16 +123,20 @@ async def test_seeded_setup_post_does_not_wait_for_the_writer(
     assert token
 
     await db_session.execute(text("UPDATE users SET id = id WHERE 1 = 0"))  # hold the write lock
-    try:
-        r = await asyncio.wait_for(
-            client.post(
-                "/setup",
-                data=_setup_form("Late Org", "late@race.test", "Late", token),
-                follow_redirects=False,
-            ),
-            timeout=5,
+    post = asyncio.create_task(
+        client.post(
+            "/setup",
+            data=_setup_form("Late Org", "late@race.test", "Late", token),
+            follow_redirects=False,
         )
+    )
+    try:
+        done, _ = await asyncio.wait({post}, timeout=5)
     finally:
+        # Release the writer, never cancel the request: cancelling it while SQLite
+        # waits for the lock can hang the event loop at teardown.
         await db_session.rollback()
+    r = await post
+    assert done, "POST /setup waited for the write lock"
     assert r.status_code == 303
     assert r.headers["location"] == "/"

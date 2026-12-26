@@ -451,9 +451,9 @@ docstring).
   `_has_any_user` re-check (`routes/setup.py:83-84`): the outer `setup_guard`
   (`app.py:1248-1282`) allowlists `/setup` (`app.py:851-854`) and never blocks it.
   That re-check and the insert are serialised by `acquire_write_lock` (`db.py:163`), taken
-  before the count, so of two simultaneous submissions one creates the organization and admin
+  before the deciding count, so of two simultaneous submissions one creates the organization and admin
   and the other is redirected (or, if its wait exceeds `sqlite_busy_timeout_ms`, gets an error
-  and creates nothing). Once a user exists the route takes no lock. Before 2026-12 both could succeed on SQLite, because SQLAlchemy's
+  and creates nothing). A request that arrives once a user exists takes no lock. Before 2026-12 both could succeed on SQLite, because SQLAlchemy's
   `SERIALIZABLE` option takes no write lock there.
 - **Doc-drift flag — RESOLVED 2026-08-05**: `CLAUDE.md`'s scope-discipline
   section named three roles ("analyst / reviewer / admin"); the code has
