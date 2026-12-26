@@ -144,6 +144,10 @@ def _check_auth(header: str, *, expected_user: str, expected_password: str) -> b
     # partition (not split) so passwords containing `:` survive intact —
     # `user:pass:word` → user="user", password="pass:word".
     user, _, password = decoded.partition(":")
-    ok_user = secrets.compare_digest(user, expected_user)
-    ok_password = secrets.compare_digest(password, expected_password)
+    # Compare bytes: compare_digest raises TypeError on non-ASCII str operands,
+    # which would surface as an unauthenticated 500 instead of the 401.
+    ok_user = secrets.compare_digest(user.encode("utf-8"), expected_user.encode("utf-8"))
+    ok_password = secrets.compare_digest(
+        password.encode("utf-8"), expected_password.encode("utf-8")
+    )
     return ok_user and ok_password
