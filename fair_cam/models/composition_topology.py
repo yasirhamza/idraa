@@ -8,6 +8,7 @@ This module is data-only; the operator implementations live in
 `fair_cam/composition.py` (T5).
 """
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -368,12 +369,13 @@ _MAGNITUDE_TARGETS: tuple[str, ...] = ("secondary_loss", "primary_loss")
 # SHAPE is a v3 view-model choice; the DSC contribution to E_meta is a v3
 # PROXY (Standard frames DSC as affecting decisions, §2.2 p.5 / §5 p.30).
 # ANCHOR CONVENTION for the authored input (spec D2, calibration semantics):
-# an assignment's authored `reliability` (r0) is its expected reliability
-# ABSENT co-present meta uplift. Authors estimating from observed in-situ
-# performance (which already includes their VMC/DSC environment) should
-# discount accordingly, or accept the estimate as conservative-high; the
-# residual bias is absorbed into kappa's non-identifiability and surfaces in
-# the reported ranges.
+# an assignment's authored `reliability` (r0) is its STANDALONE reliability:
+# its expected reliability ABSENT co-present meta uplift (register C7, "Entry
+# convention"). Authors estimating from observed in-situ performance (which
+# already includes their VMC/DSC environment) should enter a lower standalone
+# estimate, or accept that the modelled reliability reads high (the uplift is
+# then counted twice; bounded per member by kappa*(1 - r0), register C7
+# "Bound"). kappa itself stays non-identifiable and is reported as ranges.
 # Scope note: meta->meta cascade (a VMC/DSC control raising the reliability of
 # ANOTHER meta control, rather than a Loss Event Control) is NOT modeled here
 # — §2.2 p.5's diagram does not depict meta-on-meta edges, and Slice 2 confines
@@ -495,3 +497,36 @@ GROUP_NODE_MAPPING: dict[BooleanGroup, NodeMapping] = {
         "implementation-calibration",
     ),
 }
+
+
+# --------------------------------------------------------------------------- #
+# Topology invariant: pair groups never have an OR-composite child
+# --------------------------------------------------------------------------- #
+#
+# `compose_groups` runs three passes: leaf groups, then PAIR_RECIPES (pass 2), then
+# OR_COMPOSITE_RECIPES (pass 3). A pair reads its two children from the groups
+# already composed, so a child that is an OR-composite is not there yet when the
+# pair is evaluated and the pair would silently get no value. Today no pair has one
+# (exact-equality tests pin the recipes); this check makes the ordering assumption
+# fail loudly at import if a future recipe breaks it.
+
+
+def check_pair_children_are_not_or_composites(
+    pair_recipes: Mapping[BooleanGroup, tuple[BooleanGroup, BooleanGroup]],
+    or_composite_groups: Collection[BooleanGroup],
+) -> None:
+    """Raise AssertionError when any pair group lists an OR-composite as a child."""
+    offenders = sorted(
+        f"{pair.value} -> {child.value}"
+        for pair, children in pair_recipes.items()
+        for child in children
+        if child in or_composite_groups
+    )
+    if offenders:
+        raise AssertionError(
+            "pair group(s) have an OR-composite child, which is composed AFTER the pair "
+            f"pass so the pair would silently get no value: {', '.join(offenders)}"
+        )
+
+
+check_pair_children_are_not_or_composites(PAIR_RECIPES, OR_COMPOSITE_GROUPS)

@@ -12,6 +12,29 @@
     if (resp.status === 403) return new Error(window.IDRAA_SESSION_CHANGED_MSG || what);
     return new Error(what);
   }
+  // The server says why it refused a new passkey in {"error": "..."} on a 400.
+  function registerFailure(resp) {
+    if (resp.status !== 400) return Promise.resolve(failure(resp, "verification failed"));
+    return resp.json().then(function (data) {
+      return new Error((data && data.error) || "verification failed");
+    }, function () { return new Error("verification failed"); });
+  }
+  // NotSupportedError: nothing on this device can make a key of an offered type.
+  // Browsers may report the same thing as NotAllowedError, which also covers a
+  // cancelled or timed-out prompt, so that message names both.
+  function createFailure(err) {
+    var fallback = " You can still sign in with your password and an authenticator app.";
+    if (err && err.name === "NotSupportedError") {
+      return new Error("This device or password manager does not support a passkey " +
+        "algorithm that is accepted here." + fallback);
+    }
+    if (err && err.name === "NotAllowedError") {
+      return new Error("The passkey was not created. The request was cancelled or timed out, " +
+        "or this device or password manager does not support a passkey algorithm that is " +
+        "accepted here." + fallback + " (" + err.message + ")");
+    }
+    return err;
+  }
   function b64urlToBuf(s) {
     s = s.replace(/-/g, "+").replace(/_/g, "/");
     var pad = s.length % 4 ? "=".repeat(4 - (s.length % 4)) : "";
@@ -73,10 +96,15 @@
     options.challenge = b64urlToBuf(options.challenge);
     options.user.id = b64urlToBuf(options.user.id);
     (options.excludeCredentials || []).forEach(function (c) { c.id = b64urlToBuf(c.id); });
-    var cred = await navigator.credentials.create({ publicKey: options });
+    var cred;
+    try {
+      cred = await navigator.credentials.create({ publicKey: options });
+    } catch (err) {
+      throw createFailure(err);
+    }
     var verifyResp = await post("/account/security/passkey/verify",
       { credential: encodeRegistration(cred), nickname: nickname || "Passkey" });
-    if (!verifyResp.ok) throw failure(verifyResp, "verification failed");
+    if (!verifyResp.ok) throw await registerFailure(verifyResp);
     window.location.assign("/account/security");
   }
   async function assertionCeremony(optionsUrl, verifyUrl, extra) {

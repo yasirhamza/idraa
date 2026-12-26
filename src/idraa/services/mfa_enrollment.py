@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from idraa.models._types import now_utc
 from idraa.models.mfa import RecoveryCode, UserTotp, WebAuthnCredential
 from idraa.models.user import User
+from idraa.services import webauthn_service
 
 
 async def user_has_strong_factor(db: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -86,12 +87,19 @@ async def reset_user_mfa(db: AsyncSession, user: User) -> dict[str, int]:
 
 def credential_views(creds: Sequence[WebAuthnCredential]) -> list[dict[str, object]]:
     """Map passkey ORM rows to template-safe view dicts. Preserves order + count."""
-    return [
-        {
-            "id": str(c.id),
-            "nickname": c.nickname,
-            "last_used_at": c.last_used_at,
-            "created_at": c.created_at,
-        }
-        for c in creds
-    ]
+    views: list[dict[str, object]] = []
+    for c in creds:
+        algorithm = webauthn_service.passkey_algorithm(c.public_key)
+        views.append(
+            {
+                "id": str(c.id),
+                "nickname": c.nickname,
+                "last_used_at": c.last_used_at,
+                "created_at": c.created_at,
+                "algorithm": webauthn_service.passkey_algorithm_label(algorithm),
+                # A readable algorithm that new registrations no longer accept.
+                "existing_only": algorithm is not None
+                and algorithm not in webauthn_service.REGISTRATION_ALGORITHMS,
+            }
+        )
+    return views

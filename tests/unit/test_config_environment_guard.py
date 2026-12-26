@@ -98,7 +98,7 @@ def test_environment_default_is_dev(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_quantile_fit_budget_raised_in_test_env() -> None:
     """The suite-wide scipy.optimize deadline must stay raised (issue #36).
 
-    ``tests/conftest.py`` sets ``QUANTILE_FIT_WALL_CLOCK_MS=5000`` before
+    ``tests/conftest.py`` sets ``QUANTILE_FIT_WALL_CLOCK_MS=30000`` before
     importing ``idraa`` because the prod default (500ms) is a real-time
     deadline that suite-accumulated load can bust, non-deterministically
     failing wizard-finalize tests that assert locking semantics, not
@@ -108,8 +108,29 @@ def test_quantile_fit_budget_raised_in_test_env() -> None:
     """
     from idraa.config import get_settings
 
-    assert get_settings().quantile_fit_wall_clock_ms >= 5000
+    assert get_settings().quantile_fit_wall_clock_ms >= 30_000
 
     # The raise is test-harness-only: the shipped default stays 500ms.
     field = Settings.model_fields["quantile_fit_wall_clock_ms"]
     assert field.default == 500
+
+
+def test_finalize_aggregate_budget_raised_in_test_env() -> None:
+    """The suite-wide aggregate finalize deadline must stay raised.
+
+    ``tests/conftest.py`` sets ``FINALIZE_WALL_CLOCK_MS=120000`` before
+    importing ``idraa``: the prod default (5000ms) is a real-time deadline
+    checked before every per-SME fit in ``process_sme_estimates``, and on an
+    oversubscribed machine it fired in the two multi-SME vuln finalize tests
+    (``FinalizeBudgetExceededError`` / HTTP 422), which verify pooling and
+    persistence, not latency. If this assertion fires, the conftest override
+    was removed or reordered below the ``idraa`` import -- restore it rather
+    than deleting this test, or the loaded-gate flake returns.
+    """
+    from idraa.config import get_settings
+
+    assert get_settings().finalize_wall_clock_ms >= 120_000
+
+    # The raise is test-harness-only: the shipped default stays 5000ms.
+    field = Settings.model_fields["finalize_wall_clock_ms"]
+    assert field.default == 5000

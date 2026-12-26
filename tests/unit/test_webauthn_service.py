@@ -69,3 +69,16 @@ def test_parse_raw_id() -> None:
     raw = b"\xde\xad\xbe\xef"
     body = json.dumps({"rawId": bytes_to_base64url(raw), "id": bytes_to_base64url(raw)})
     assert ws.parse_raw_id(body) == raw
+
+
+def test_registration_algorithm_order_and_key_types() -> None:
+    # ML-DSA-65, ML-DSA-87, ML-DSA-44, Ed25519, RS256. No ES256 (-7).
+    assert [int(a) for a in ws.REGISTRATION_ALGORITHMS] == [-49, -50, -48, -8, -257]
+    assert set(ws._REGISTRATION_KEY_TYPES) == set(ws.REGISTRATION_ALGORITHMS)
+    assert set(ws.REGISTRATION_ALGORITHMS) < set(ws._ALGORITHM_LABELS)
+
+
+def test_unreadable_stored_key_is_labelled_unknown() -> None:
+    for raw in (b"", b"k", b"\x00" * 40, b"\xa1\x01\x02"):
+        assert ws.passkey_algorithm(raw) is None
+    assert ws.passkey_algorithm_label(None) == "Unknown"

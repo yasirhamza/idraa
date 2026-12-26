@@ -275,10 +275,10 @@
     {# ------------------------------------------------------------------ #}
     <fieldset>
       <legend class="block text-h3 text-ink-1 border-b border-border-subtle pb-2 mb-3 w-full">Assignments {{ help_trigger('how-controls-change-the-numbers') }}</legend>
-      <p class="text-meta text-ink-2 mb-2">
-        Each assignment maps a FAIR-CAM sub-function to a capability + coverage + reliability
-        triple. At least one is required.
-      </p>
+      {# Four lines on purpose: docs/security/threat-model.md cites a line further down this file. #}
+      <p class="text-meta text-ink-2 mb-2">Each assignment gives one FAIR-CAM sub-function three numbers. At least one is required.</p>
+      <ul class="list-disc pl-5 text-meta text-ink-2 mb-2 space-y-1" data-testid="assignment-entry-guide"><li><strong>Capability:</strong> how well the control does this job when it is working.</li><li><strong>Coverage:</strong> the share of in-scope assets it is deployed on.</li>
+      <li><strong>Reliability:</strong> the share of time it is working, on its own. Estimate it as if no Variance Management or Decision Support control were supporting it. Enter those controls separately and Idraa adds their effect. For a Variance Management or Decision Support function, enter how consistently that activity itself is carried out.</li></ul>
       <p class="text-meta text-ink-2 mb-3">
         Domain is derived automatically from the sub-functions you assign below.
       </p>

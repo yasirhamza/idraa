@@ -613,8 +613,9 @@
       </p>
     {% endif %}
 
-    {# #299: read-only list of the effective org-wide controls this scenario inherits
-       (edit mode only; none are linked above, and nothing here is submitted). #}
+    {# #299/#304: read-only list of the effective org-wide controls this scenario inherits
+       (create and edit, and on every error re-render; the ones not checked above, and
+       nothing here is submitted). #}
     {% set inherited = inherited_controls | default([]) %}
     {% if inherited %}
       <div class="max-w-md mt-4">

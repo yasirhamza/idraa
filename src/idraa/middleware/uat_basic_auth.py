@@ -29,6 +29,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from idraa.config import get_settings
+from idraa.middleware.security_headers import security_header_map
 
 EXEMPT_PATHS = frozenset(
     {
@@ -53,15 +54,30 @@ DispatchFn = Callable[[Request], Awaitable[Response]]
 MiddlewareFn = Callable[[Request, DispatchFn], Awaitable[Response]]
 
 
-def uat_basic_auth_factory(*, user: str | None = None, password: str | None = None) -> MiddlewareFn:
+def uat_basic_auth_factory(
+    *, user: str | None = None, password: str | None = None, enable_hsts: bool | None = None
+) -> MiddlewareFn:
     """Build the basic-auth middleware function.
 
     If ``user`` or ``password`` is None, the corresponding ``Settings`` field
     (env ``UAT_BASIC_AUTH_USER`` / ``UAT_BASIC_AUTH_PASSWORD``) is used, so the
     prod boot validator hardens it like the other secrets (advisory C6).
     Tests pass explicit values; production reads env via platform secrets.
+
+    This layer sits OUTSIDE ``SecurityHeadersMiddleware``, so its own 401 would
+    carry none of the app's security headers. It therefore stamps the same
+    header map (``security_header_map``) on the 401 it produces. HSTS follows
+    ``enable_hsts``, which defaults to the rule ``create_app`` gives
+    ``SecurityHeadersMiddleware`` (``settings.environment == "prod"``).
+    Responses it lets through are decorated by the inner
+    ``SecurityHeadersMiddleware`` as before.
     """
     settings = get_settings()
+    eff_hsts = enable_hsts if enable_hsts is not None else settings.environment == "prod"
+    unauthorized_headers = {
+        **security_header_map(eff_hsts),
+        "WWW-Authenticate": 'Basic realm="Idraa UAT"',
+    }
     eff_user = user if user is not None else settings.uat_basic_auth_user
     eff_password = password if password is not None else settings.uat_basic_auth_password
 
@@ -80,24 +96,20 @@ def uat_basic_auth_factory(*, user: str | None = None, password: str | None = No
         # let any caller through with empty user + correct password. Fail
         # closed before parsing the header.
         if not eff_user:
-            return _unauthorized()
+            return _unauthorized(unauthorized_headers)
         if not _check_auth(
             request.headers.get("authorization", ""),
             expected_user=eff_user,
             expected_password=eff_password,
         ):
-            return _unauthorized()
+            return _unauthorized(unauthorized_headers)
         return await call_next(request)
 
     return uat_basic_auth
 
 
-def _unauthorized() -> Response:
-    return Response(
-        content="UAT auth required",
-        status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="Idraa UAT"'},
-    )
+def _unauthorized(headers: dict[str, str]) -> Response:
+    return Response(content="UAT auth required", status_code=401, headers=headers)
 
 
 def _check_auth(header: str, *, expected_user: str, expected_password: str) -> bool:

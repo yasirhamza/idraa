@@ -190,6 +190,24 @@ async def test_controls_snapshot_condensed_with_expansion(client, analyst_org_ag
 
 
 @pytest.mark.anyio
+async def test_controls_snapshot_copy_says_a_rerun_uses_the_current_controls(
+    client, analyst_org_aggregate_run
+):
+    """#303: since #89 a re-run takes each scenario's CURRENT controls (plus, since
+    #299, the organization's current organization-wide controls); it does not
+    replay the snapshot. The copy must not promise otherwise."""
+    run = analyst_org_aggregate_run
+    html = (await client.get(f"/runs/{run.id}")).text
+    section = html.split('id="controls-snapshot"', 1)[1]
+    assert (
+        "Records the controls this run used; a re-run uses the controls in effect "
+        "when it starts, so its results can differ." in section
+    )
+    assert "reproduce from this exact state" not in html
+    assert "Frozen at execution" not in html
+
+
+@pytest.mark.anyio
 async def test_scenario_dumbbell_renders_css_not_chart_vendor(client, analyst_org_aggregate_run):
     """The prior chart vendor's per-scenario scatter is retired in favor of
     a CSS dumbbell (design-mock match — the chart vendor's modebar

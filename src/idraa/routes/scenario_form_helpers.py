@@ -22,6 +22,7 @@ Public surface:
 - :func:`parse_scenario_form` / :func:`form_from_scenario` /
   :func:`form_defaults` — the create / edit / defaults round-trippers.
 - :func:`render_scenario_form` — error-branch template render.
+- :func:`load_inherited_controls` — the org-wide controls the form lists as inherited.
 - :func:`load_overlay_options` — DB-backed overlay-tag options for the
   form select.
 
@@ -42,6 +43,7 @@ from __future__ import annotations
 import math
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,6 +68,7 @@ from idraa.models.organization import Organization
 from idraa.models.overlay import OverlayDefinition
 from idraa.models.scenario import Scenario
 from idraa.models.user import User
+from idraa.repositories.control_repo import ControlRepo
 from idraa.schemas.scenario import ScenarioForm
 from idraa.services.calibration import (
     CalibrationContext,
@@ -95,6 +98,7 @@ __all__ = [
     "form_defaults",
     "form_from_scenario",
     "load_attack_form_context",
+    "load_inherited_controls",
     "load_overlay_options",
     "org_industry_slug",
     "parse_expected_row_version",
@@ -861,6 +865,7 @@ def render_scenario_form(
     threat_community_groups: list[tuple[str, list[tuple[str, str]]]],
     available_controls: list[Control] | None = None,
     inactive_linked_controls: list[Control] | None = None,
+    inherited_controls: list[Control],
     attack_ctx: AttackFormContext | None = None,
     errors: list[str],
     status_code: int = 422,
@@ -881,6 +886,11 @@ def render_scenario_form(
     them as checked + disabled so the operator can see the link still exists
     and is preserved server-side. Only meaningful on the edit path; create /
     error re-renders without a loaded scenario pass an empty list.
+
+    ``inherited_controls`` (issue #304) is the read-only "Inherited
+    organization-wide" list. Required, so an error branch cannot silently drop
+    it: build it with :func:`load_inherited_controls` from the SUBMITTED
+    ``mitigating_control_ids``.
 
     ``org`` is used to derive ``org_industry`` / ``org_revenue_tier`` so the
     form chips render correctly on 422 / 409 re-renders (issue #88 Gap 1).
@@ -907,6 +917,7 @@ def render_scenario_form(
             "overlay_options": overlay_options,
             "available_controls": available_controls or [],
             "inactive_linked_controls": inactive_linked_controls or [],
+            "inherited_controls": inherited_controls,
             "org_industry": ctx.industry if ctx is not None else None,
             "org_revenue_tier": ctx.revenue_tier if ctx is not None else None,
             "threat_category_choices": THREAT_CATEGORY_CHOICES,
@@ -923,6 +934,41 @@ def render_scenario_form(
         },
         status_code=status_code,
     )
+
+
+def _as_uuid(value: object) -> uuid.UUID | None:
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value).strip())
+    except ValueError:
+        return None
+
+
+async def load_inherited_controls(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    selected_control_ids: Iterable[object],
+) -> list[Control]:
+    """Issues #299 / #304: the effective org-wide controls a scenario form lists
+    as "Inherited organization-wide" — every one the form does not select.
+
+    ``selected_control_ids`` is what the form shows as checked: nothing on the
+    create form, the stored links on the edit form, and the SUBMITTED
+    ``mitigating_control_ids`` on a 422/409 re-render. A re-render must not use
+    the stored links, or a control the analyst just checked would be listed as
+    both linked and inherited. A value that is not a UUID (a tampered checkbox)
+    is ignored.
+
+    The org-wide list is ``ControlRepo.list_org_wide_meta`` — the one
+    effective-control predicate the run freeze uses — scoped to
+    ``organization_id``. Display only (id and name are read), so the assignment
+    rows are skipped; call it AFTER ``ControlRepo.list_for_org`` in the same
+    session (see ``list_org_wide_meta`` on session stickiness).
+    """
+    selected = {u for u in map(_as_uuid, selected_control_ids) if u is not None}
+    org_wide = await ControlRepo(db).list_org_wide_meta(organization_id, with_assignments=False)
+    return [c for c in org_wide if c.id not in selected]
 
 
 async def load_overlay_options(db: AsyncSession, organization_id: Any) -> list[dict[str, Any]]:

@@ -437,6 +437,19 @@ async def login_passkey_verify(
     user = await db.get(User, cred.user_id)  # org-scope: ok — verified-cred owner
     if user is None or not user.is_active:
         await register_failed_source(db, source)
+        if user is not None:
+            # A verified assertion for a deactivated account is a forensic signal (a lost or
+            # stolen key of a departed user). One row per claimed challenge: a replay never
+            # reaches here. Same IP helper as the replay row above (best-effort audit IP).
+            await AuditWriter(db).log(
+                organization_id=user.organization_id,
+                entity_type="user",
+                entity_id=user.id,
+                action="user.login_passkey_inactive",
+                changes={},
+                user_id=user.id,
+                ip_address=audit_client_ip(request),
+            )
         return _json_err("inactive")
     await reset_source_throttle(db, source)
     sess = await create_session(db, user.id, ip=client_ip(request))

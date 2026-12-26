@@ -45,6 +45,7 @@
       has_if_removed=(true if (_has_attribution and _wr is not none and _wr.per_control is not none and _wr.per_control | length > 0) else false),
       has_attribution=(true if _has_attribution else false),
       basis=matrix.basis,
+      wr_state=(_wr.state if _wr is not none and _wr.state is defined else none),
    ) -%}
 
 <div id="summary-view">

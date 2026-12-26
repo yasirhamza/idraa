@@ -59,6 +59,19 @@ _FAIR_SHARE_BODY_MEAN: str = (
     "reduction."
 )
 
+# #329: the sentence that closes the weight-provenance caveat names what the
+# displayed range IS. The sampled ensemble reports p5-p95 over its draws; the
+# insufficient-budget fallback (weight_robustness.state, written by
+# run_weight_ensemble) reports the lowest and highest of three deterministic
+# evaluations (weights at their low / typical / high values), which is not a
+# percentile band.
+INSUFFICIENT_BUDGET_STATE: str = "insufficient_budget"
+_RANGE_SENTENCE_SAMPLED: str = " Ranges show p5-p95 under weight perturbation."
+RANGE_SENTENCE_THREE_EVALUATIONS: str = (
+    " Ranges show the lowest and highest of three evaluations (weights at their "
+    "low, typical and high values); they are not percentiles."
+)
+
 # Ordered registry: key -> (title, static body or None when built per-call).
 # Bodies are plain escaped text (never markup — do not add |safe downstream).
 # ORDER IS LOAD-BEARING: it is the chip-numbering order and matches the Summary
@@ -156,6 +169,7 @@ def active_run_caveats(
     has_if_removed: bool,
     has_attribution: bool,
     basis: str = "typical",
+    wr_state: str | None = None,
 ) -> dict[str, Any]:
     """Filter + number the registry for one render.
 
@@ -174,6 +188,13 @@ def active_run_caveats(
         typical-basis claim about the underlying figures. Default "typical"
         preserves today's behavior for callers that don't yet thread a run's
         basis (all existing call sites keep rendering byte-identical text).
+      wr_state — the run's ``weight_robustness["state"]`` (#329). Only
+        ``"insufficient_budget"`` changes anything: its ranges are the lowest
+        and highest of three deterministic evaluations, not a p5-p95 band, so
+        the weight-provenance range sentence says so. None (legacy run, no
+        state recorded) and every other state keep the p5-p95 sentence. One
+        run carries one state (a single ensemble call per run), so there is no
+        mixed wording.
     """
     active: list[str] = []
     for key in CAVEAT_REGISTRY:
@@ -208,7 +229,12 @@ def active_run_caveats(
                 disclaimer = CONTROL_WEIGHT_PROVENANCE_DISCLAIMER
             else:
                 disclaimer = CONTROL_WEIGHT_PROVENANCE_DISCLAIMER_BASE
-            range_sentence = " Ranges show p5-p95 under weight perturbation." if has_ranges else ""
+            if not has_ranges:
+                range_sentence = ""
+            elif wr_state == INSUFFICIENT_BUDGET_STATE:
+                range_sentence = RANGE_SENTENCE_THREE_EVALUATIONS
+            else:
+                range_sentence = _RANGE_SENTENCE_SAMPLED
             body = f"{disclaimer}{range_sentence}"
         elif key == "dist-note":
             body = DIST_STATS_DEFINITIONAL_NOTE

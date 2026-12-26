@@ -29,6 +29,7 @@ body. The old ``_finalize_form`` helper that POSTed SME rows straight to
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -37,11 +38,13 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idraa.config import get_settings
 from idraa.models.scenario import Scenario
 from idraa.models.scenario_sme_estimate import ScenarioSMEEstimate
 from idraa.models.sme import SubjectMatterExpert
 from idraa.models.user import User
 from idraa.models.wizard_draft import WizardDraft
+from idraa.services import wizard_finalize
 from tests.conftest import csrf_post
 from tests.integration._wizard_step3_test_helpers import (
     _current_version_token,
@@ -279,6 +282,84 @@ async def test_2_multi_sme_per_fieldset(
     # Sidecar metadata records n_smes=3 for each required fieldset.
     for col in ("threat_event_frequency", "vulnerability", "primary_loss"):
         assert getattr(scenarios[0], col)["distribution_fit_metadata"]["n_smes"] == 3
+
+
+@pytest.mark.asyncio
+async def test_multi_sme_finalize_budget_exceeded_returns_422_and_persists_nothing(
+    authed_analyst: tuple[AsyncClient, uuid.UUID],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Aggregate finalize budget exceeded -> 422 with the budget detail; no scenario.
+
+    Deterministic: the wizard_finalize clock is faked (jumps past a 100ms
+    budget after the first guard), so there is no sleeping and no dependence on
+    machine speed. Inverse of test_2: no Scenario, no estimate rows, draft kept.
+    """
+    client, org_id = authed_analyst
+    user_id = await _analyst_user_id(db_session, org_id)
+    smes = [
+        await _seed_sme(
+            db_session,
+            org_id=org_id,
+            created_by=user_id,
+            name=f"SME-{i}",
+            email=f"sme{i}@example.com",
+        )
+        for i in range(3)
+    ]
+    sme_ids = [s.id for s in smes]
+    await db_session.commit()
+    await db_session.close()
+
+    tx, _vt = await _bootstrap_wizard_to_step3(client, db_session, user_id)
+    await _persist_fair_rows_via_steps_3_and_4(
+        client,
+        db_session,
+        tx,
+        tef=[(str(sme_ids[i]), 1.0 + i, 10.0 + i) for i in range(3)],
+        vuln=[(str(sme_ids[i]), 0.05, 0.4) for i in range(3)],
+        pl=[(str(sme_ids[i]), 1000.0, 50_000.0) for i in range(3)],
+    )
+
+    budget_ms = 100
+    monkeypatch.setattr(
+        wizard_finalize,
+        "get_settings",
+        lambda: get_settings().model_copy(update={"finalize_wall_clock_ms": budget_ms}),
+    )
+    reads = {"n": 0}
+
+    def fake_monotonic_ns() -> int:
+        reads["n"] += 1
+        # start stamp + guard before fit #1 read t=0; every later read is far past budget.
+        return 0 if reads["n"] <= 2 else 1_000_000_000 * (reads["n"] - 2)
+
+    monkeypatch.setattr(wizard_finalize, "time", SimpleNamespace(monotonic_ns=fake_monotonic_ns))
+
+    r = await _finalize_csrf_only(client, db_session, tx)
+    assert r.status_code == 422, r.text
+    assert f"Finalize exceeded {budget_ms}ms aggregate budget" in r.text
+    assert reads["n"] == 3  # tripped at the guard before the 2nd fit
+
+    await db_session.close()
+    scenarios = (
+        (
+            await db_session.execute(
+                select(Scenario).where(Scenario.name == "T11 wizard finalize test")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert scenarios == []
+    estimates = (await db_session.execute(select(ScenarioSMEEstimate))).scalars().all()
+    assert estimates == []
+    # Draft survives so the analyst can retry.
+    draft = (
+        await db_session.execute(select(WizardDraft).where(WizardDraft.tx_id == tx))
+    ).scalar_one_or_none()
+    assert draft is not None
 
 
 # ---- #6: 0-SME on required fieldset -> 422 --------------------------------

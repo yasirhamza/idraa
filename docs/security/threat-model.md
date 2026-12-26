@@ -1,7 +1,8 @@
 # Idraa threat model
 
 This document maps the trust boundaries in `src/idraa/` + `fair_cam/` and its
-Fly.io deployment, and runs a STRIDE pass over each. It is the artifact the
+Fly.io deployment, and runs a STRIDE pass over each. Since 2026-12-18 it also covers
+the path by which code reaches that deployment (§11b). It is the artifact the
 security-auditor persona (`CLAUDE.md` → Review ceremony) consults and updates
 at milestone PR-gates and whenever a change touches a boundary listed below.
 
@@ -49,12 +50,24 @@ Idraa FastAPI process (single VM: performance / 2 cpu / 4096mb, fly.toml:91-94)
 SQLite (Fly volume, /data/riskflow.db) — local to the VM, not network-reachable
 ```
 
+The eight middleware, outermost first, are `RequestFramingMiddleware`, `uat_basic_auth`,
+`setup_guard`, `SecurityHeadersMiddleware`, `CSRFMiddleware`, `SessionMiddleware`,
+`EnrollmentGuardMiddleware` and `MaintenanceBadgeCountMiddleware`; `uat_basic_auth` and
+`setup_guard` are function-style layers Starlette wraps in `BaseHTTPMiddleware`, so they are
+named by their dispatch functions. `tests/arch/test_threat_model_names_every_middleware.py`
+fails when an installed middleware (its class name, or its dispatch name for those two) is not
+named in backticks in this document's prose.
+
 Eleven labeled boundaries (B0–B10), each taken in turn below under a STRIDE
 pass. **S**poofing / **T**ampering / **R**epudiation / **I**nformation
 disclosure / **D**enial of service / **E**levation of privilege — only the
 rows with a real control or a real residual risk are listed per boundary;
 blank categories means "not a meaningfully distinct risk at this boundary;
 covered by another boundary's row."
+
+A twelfth boundary, B11, is not on the request path and is not in the diagram: the
+development and release path from the developer machine through the repository to the
+deployment (§11b).
 
 ## 2. B1 — Public internet ↔ Fly edge
 
@@ -98,23 +111,23 @@ full-doc re-audit. This is the app's outermost **authentication** layer (only
 the B1 request-framing guard sits outside it, since 2026-09)
 (`middleware/uat_basic_auth.py`, wired at `app.py:1289`; confirmed order
 `app.py:1231-1295`) — outside even `setup_guard` (which carries no boundary
-letter of its own; see §6), the security headers (so its 401s carry none), B3's CSRF and B2's session auth. A single
+letter of its own; see §6), the security headers (so it stamps the same header map on its own 401s, HSTS included in prod; pinned by `tests/integration/test_uat_basic_auth.py` and `tests/integration/test_security_headers.py`), B3's CSRF and B2's session auth. A single
 shared HTTP Basic credential gating the hosted UAT
 deployment, layered ON TOP of the app's normal `/login` session auth (compromising
 the edge credential does not equal compromising the app, per the module
 docstring).
 
 - **S/E**: when `UAT_BASIC_AUTH_PASSWORD` is unset (dev/test/local docker),
-  the middleware is a pure no-op (`uat_basic_auth.py:77-78`) — this boundary
+  the middleware is a pure no-op (`uat_basic_auth.py:93-94`) — this boundary
   doesn't exist outside the hosted UAT runtime. When set, every request
   without a valid `Authorization: Basic` header 401s
-  (`_check_auth`, `uat_basic_auth.py:103-137`), except the exact paths in
-  `EXEMPT_PATHS` (`uat_basic_auth.py:33-48` — `/healthz` plus enumerated PWA install assets),
-  and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:74`) — a guard against a future
+  (`_check_auth`, `uat_basic_auth.py:115-149`), except the exact paths in
+  `EXEMPT_PATHS` (`uat_basic_auth.py:34-49` — `/healthz` plus enumerated PWA install assets),
+  and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:90`) — a guard against a future
   POST handler on one of those paths silently inheriting an unauthenticated
   write.
 - **T (misconfiguration)**: an empty-string `user` with a real password set
-  fails closed rather than matching any caller (`uat_basic_auth.py:82-83`,
+  fails closed rather than matching any caller (`uat_basic_auth.py:98-99`,
   explicit trap comment).
 - **S (weak credential, C6, 2026-09)**: the credential is read from
   `Settings.uat_basic_auth_user` / `uat_basic_auth_password`
@@ -125,7 +138,7 @@ docstring).
   refuses to boot. Unset stays allowed (self-hosted, no pre-gate).
 - **S (timing)**: `secrets.compare_digest` on both user and password,
   assigned to locals and AND-ed at the end rather than short-circuited
-  (`uat_basic_auth.py:135-137`) — the docstring explains the short-circuit
+  (`uat_basic_auth.py:147-149`) — the docstring explains the short-circuit
   form would leak "wrong user" vs. "wrong password" via response timing.
 - **Residual risk**: single shared credential (not per-user), by design for a UAT gate —
   compromise exposes the instance only to the inner (still-intact) session auth. Guesses are not
@@ -137,19 +150,23 @@ docstring).
   `BaseHTTPMiddleware`, their dispatch names at indices 1–2
   (that test's last assertion), so removing, reordering or swapping them fails;
   a same-named replacement would still pass.
-  What nothing checks is whether THIS DOCUMENT still enumerates the real
-  middleware stack (see §12 item 6).
+  That THIS DOCUMENT still names every middleware of the real stack is checked by
+  `tests/arch/test_threat_model_names_every_middleware.py` (named, not analysed; see §12 item 6).
 
 ## 3. B2 — Unauthenticated ↔ authenticated (session)
 
 - **S/T**: session cookie `idraa_session`, `itsdangerous.URLSafeSerializer`
-  signed (`services/auth.py:27,96-101`); cookie attributes — `httponly`,
-  `samesite=lax`, `secure` in prod — set in `set_session_cookie`
-  (`services/auth.py:314-338`). `SessionMiddleware.dispatch` (`middleware/session.py:33-64`)
+  signed (`services/auth.py:28,93-138`) with HMAC-SHA256 (since 2026-12; the short-lived MFA,
+  WebAuthn and TOTP cookies likewise). A session cookie that an earlier release signed with
+  HMAC-SHA1 is still accepted, so an upgrade signs nobody out: verify only, session salt only,
+  removable 14 days after a release that signs with SHA-1 last served requests, counted again
+  from any rollback (#351). Cookie attributes —
+  `httponly`, `samesite=lax`, `secure` in prod — set in `set_session_cookie`
+  (`services/auth.py:340-364`). `SessionMiddleware.dispatch` (`middleware/session.py:33-64`)
   unsigns and loads `AuthSession`+`User` before any route runs, ASGI-wide —
   cannot be bypassed per-route (verified while checking B8/HTMX below: every
   fragment handler still resolves through the same dependency graph).
-  Absolute 14-day TTL, does not slide (`services/auth.py:28,295-311,362-378`).
+  Absolute 14-day TTL, does not slide (`services/auth.py:29,321-337,388-404`).
   **CSRF depends on this cookie value never changing mid-session** (GHSA-46jj-823j-mjj9 B4
   binding, §4): today it is a timestamp-free `URLSafeSerializer` signature and
   `SessionMiddleware` never re-issues it. A future sliding re-sign or rotation
@@ -157,17 +174,17 @@ docstring).
   with that in mind.
 - **S** (credential stuffing): Argon2 password hashing with a precomputed dummy hash, so
   a nonexistent/inactive user pays the same single verify (`_DUMMY_PW_HASH`/`verify_user_password`,
-  `services/auth.py:75-89`); a known user's miss also writes the lockout UPDATE and C2 audit row
+  `services/auth.py:76-90`); a known user's miss also writes the lockout UPDATE and C2 audit row
   (unmeasured timing gap; ≤5 samples per lockout window by default). **A3 (2026-08-15):** the Argon2
   verify — BOTH the real and the dummy branch — now runs via `_hash_offload` on
   a DEDICATED, config-sized `ThreadPoolExecutor` (`_get_hash_pool`,
-  `services/auth.py:39-59`; `Settings.argon2_max_threads`, `config.py:367`), isolated
+  `services/auth.py:40-60`; `Settings.argon2_max_threads`, `config.py:367`), isolated
   from the default executor that Monte-Carlo run computes saturate (§10). This
   keeps the single event loop non-blocking (was a measured 13.7× head-of-line
   block) while preserving the timing-equal anti-enumeration property (both
   branches offloaded identically, exactly one verify each).
 - **D/brute-force**: two independent DB-backed throttles — per-account lockout (5 attempts/900s,
-  `config.py:355-356`; `services/auth.py:384-434`; a store error fails the request) and per-source
+  `config.py:355-356`; `services/auth.py:410-460`; a store error fails the request) and per-source
   `LoginAttempt` (20/900s/900s, `config.py:401-403`; fail-open, `services/login_throttle.py`).
   `/login` and `/login/mfa` apply both, passkey login only per-source; step-up code/password verify
   only per-account (`routes/step_up.py:124`), step-up passkey only per-source (`routes/step_up.py:217,245`).
@@ -183,7 +200,20 @@ docstring).
   fires reliably.
 - **E**: MFA — TOTP (pyotp, single-use-per-step replay guard,
   `services/totp.py:21-55`) and WebAuthn/passkeys
-  (`services/webauthn_service.py:66-142`) both live. **WebAuthn challenge
+  (`services/webauthn_service.py:176-246`) both live. **Passkey algorithms (2026-12):** new
+  passkeys must use an algorithm on the application's own list (`REGISTRATION_ALGORITHMS`: ML-DSA-65,
+  ML-DSA-87, ML-DSA-44, Ed25519, RS256). The list is the offer and the server-side check, so a
+  client that ignores the offer and returns ES256 gets a 400; a key that does not load, or is not
+  of the type its COSE `alg` names, is refused too. Login and step-up take the algorithm from the
+  STORED key, never from the request, and have no allow-list, so ES256 passkeys registered
+  earlier keep working. No policy value requires a passkey specifically (`mfa_policy` is
+  `required` or `optional`, and an authenticator app satisfies `required`), so a device without
+  an accepted algorithm does not lock its user out. Residual, usability only: some clients are
+  reported to ignore the offer and save an ES256 passkey before the server refuses it; that
+  passkey is unknown to the server, cannot sign in, and the refusal message says to delete it.
+  Every options call lists all of the user's credentials in `excludeCredentials`, so a conforming
+  client stops before it replaces a working one; a client that ignored that list too could
+  replace it, and the user would sign in with password and second factor. **WebAuthn challenge
   single-use (advisory GHSA-46jj-823j-mjj9 B5, 2026-09):** challenges are
   stateless signed cookies, and `sign_count_ok` must allow 0 → 0 (platform
   authenticators never increment), so a captured (assertion, challenge cookie)
@@ -201,7 +231,7 @@ docstring).
   (`services/auth.py::load_webauthn_stepup_challenge` compares `sess.id.hex`),
   so a captured step-up ceremony cannot stamp a different session of the same
   user. `user_has_strong_factor`
-  (`services/mfa_enrollment.py:18-29`) accepts either.
+  (`services/mfa_enrollment.py:19-30`) accepts either.
   `EnrollmentGuardMiddleware` (`middleware/enrollment_guard.py:36-54`)
   force-redirects unenrolled users to `/account/security` when the effective
   MFA policy is `required`. **Recovery-code single-use (finding B6, 2026-08-15):** a
@@ -221,8 +251,8 @@ docstring).
   instance. The hosted UAT closes that window with B0 (`/setup` is not in `EXEMPT_PATHS`); a
   self-hosted install without the pre-gate must finish `/setup` before exposing the port.
 - **E/R (factor reset: admin UI and operator CLI, idraa#256)**: both paths run `reset_user_mfa`
-  (`services/mfa_enrollment.py:61-84`: deletes the user's passkeys, TOTP and recovery codes and
-  clears `mfa_enrolled_at`), then `revoke_user_sessions` (`services/auth.py:472-482`: deletes
+  (`services/mfa_enrollment.py:62-85`: deletes the user's passkeys, TOTP and recovery codes and
+  clears `mfa_enrolled_at`), then `revoke_user_sessions` (`services/auth.py:498-508`: deletes
   every `AuthSession` row of the user, so the next request is anonymous), and write
   `user.mfa_admin_reset` and `user.sessions_revoked` rows; neither path sets or reveals a
   credential. (1) `POST /users/{user_id}/reset-mfa` (`routes/users.py:512-553`): ADMIN role,
@@ -232,7 +262,7 @@ docstring).
   role, step-up or CSRF): whoever can run a process with the app's environment and database runs
   it (on Fly, a `scripts/fly ssh console` shell behind Fly org authentication). That access can
   already write the database directly, so the command adds nothing to host access. It looks the
-  email up across every org (`services/auth.py:464-469`, `.first()`; one org today) and writes
+  email up across every org (`services/auth.py:490-495`, `.first()`; one org today) and writes
   its rows with `user_id` and `ip_address` NULL and `"via": "cli"`: the trail shows that an
   operator acted, not which one. The `idraa` console script is the task runner; only
   `python -m idraa` reaches this command. Deactivating a user runs the same revoke
@@ -349,7 +379,7 @@ docstring).
   (`routes/mfa.py:96,136,190,232,259,337`). Re-verification
   (`routes/step_up.py:90-332`) is throttled per route (§3 D/brute-force; five failed attempts there
   also lock `/login`, which the passkey route avoids on purpose) and stamps `reauthenticated_at`;
-  login itself counts as a re-auth (`create_session`, `services/auth.py:308`).
+  login itself counts as a re-auth (`create_session`, `services/auth.py:334`).
 - **Finding B1 — the settings write is never disarmed (2026-09).** The global
   kill-switch (window ≤ 0) and the per-category ADMIN override both live in the
   settings that `POST /settings/security` writes. `step_up_required()` honours
@@ -396,7 +426,7 @@ docstring).
   handlers across `routes/*.py` (every one a POST: no PUT/PATCH/DELETE route exists;
   re-derived 2026-10-23) were diffed against an auth dependency; the 6 unguarded are the
   pre-authentication login POSTs (`routes/auth.py:129,274,360,368`) plus
-  `POST /logout` (`routes/auth.py:459-463`, takes `user: User | None =
+  `POST /logout` (`routes/auth.py:472-476`, takes `user: User | None =
   Depends(current_user)` — no-op on an already-logged-out session, correct
   by design) and `/setup` (`routes/setup.py:58`), whose only first-run check is its own
   `_has_any_user` re-check (`routes/setup.py:77-78`): the outer `setup_guard`
@@ -418,15 +448,15 @@ docstring).
   "Corrected 2026-08-05" note was dropped in a later consolidation (re-checked 2026-10-23).
 - **New analyst+ POST (Threat Agent Library, 2026-10-01):** `POST
   /scenarios/{scenario_id}/confirm-threat-community`
-  (`routes/scenarios.py:1556`) is gated `require_role(UserRole.ANALYST,
-  UserRole.ADMIN)` (`routes/scenarios.py:1562`) — REVIEWER and VIEWER get 403. It is the
+  (`routes/scenarios.py:1575`) is gated `require_role(UserRole.ANALYST,
+  UserRole.ADMIN)` (`routes/scenarios.py:1581`) — REVIEWER and VIEWER get 403. It is the
   dedicated confirm path; edit-form and wizard saves also resolve it (§11).
 - **Role assignment and the last-admin invariant (added by the 2026-10-23 re-audit):** only
   an ADMIN with a fresh ADMIN step-up can change a role or deactivate a user (`/users/{id}/edit`
   and `/set-active`, §5). An admin cannot demote or deactivate themselves
   (`routes/users.py:280-287`), and disarming the last active admin is refused inside the
   write itself — `guarded_admin_disarm`'s UPDATE re-checks that another active admin
-  remains (`routes/users.py:321-344`, `services/users.py:159-194`, idraa#83). The role is
+  remains (`routes/users.py:321-344`, `services/users.py:153-188`, idraa#83). The role is
   re-read from the `users` row on every request (`middleware/session.py:58-60`), so a
   demotion takes effect on the next request; deactivation also revokes live sessions
   (cited in §3). Measured 2026-10-23: REVIEWER is named only in the same
@@ -442,8 +472,13 @@ docstring).
   read-only reader takes away. `GET /users/export.csv` is ADMIN-gated and under ADMIN step-up,
   not EXPORTS. `tests/unit/test_export_role_gate.py` walks the live route table and fails if an
   EXPORTS-gated route admits a role outside the pair without being on its one-entry exemption
-  list, so a new export cannot ship open to every role unnoticed; a route that exports without
-  EXPORTS step-up is outside what it sees. Templates hide the export buttons with
+  list, so a new export cannot ship open to every role unnoticed. A second walk in the same file
+  takes every GET route whose path ends in `.csv`, `.json`, `.xlsx`, `.gz`, `.zip` or `.pdf`, or
+  contains `/export`, and fails unless it carries EXPORTS step-up or is one of five pinned
+  exemptions with a reason (the `GET /users/export.csv` ADMIN-step-up export and four static,
+  ADMIN-only import templates and samples); mutation tests over a synthetic router pin each
+  suffix, the `/export` form and the ADMIN-is-not-EXPORTS case. The residual is a route that
+  exports under a path the pattern does not match and carries no EXPORTS step-up. Templates hide the export buttons with
   `can_export()`, a display convenience only. That includes the per-chart "Download data"
   button, which no route serves: `static/js/charts.js` builds that CSV in the browser from
   the points embedded in the page, so hiding it removes the button, not the data. A read-only
@@ -457,7 +492,7 @@ docstring).
   `organization_id` since #292, though its shape is invisible to the checker below;
   the codebase follows a "no bare-PK / no existence-oracle" convention —
   cross-org IDs 404, not 403, so lookups don't leak existence
-  (`routes/overlays.py:458`, `routes/scenarios.py:732,774`,
+  (`routes/overlays.py:458`, `routes/scenarios.py:747,789`,
   `routes/qualitative_bands.py:224,262`). `routes/controls.py:711`'s check
   (`assignment.control_id != control_id`) is not itself an org check — it's
   transitively safe because `control` was org-verified earlier in the same handler
@@ -599,7 +634,7 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   (`app.py:103-106`), which Starlette constructs with
   `select_autoescape(["html", "htm", "xml"])`; confirmed live
   (`templates.env.autoescape` is the `select_autoescape` closure) and
-  confirmed total — all 146 tracked templates are `.html`, so autoescape covers every
+  confirmed total — all 147 tracked templates are `.html`, so autoescape covers every
   one; the two `| safe` bypasses emit app-built markup only (`app.py:158`'s `csrf_field()`
   Markup, the segno TOTP SVG at `templates/account/_totp.html:12`). **Alpine `x-data` is the sharp edge**: an attribute the browser
   HTML-decodes before Alpine evaluates it as a JS expression, so autoescape is
@@ -656,10 +691,21 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   The only textual hit is an explanatory comment in `app.py:108-113` about a
   CSRF context-var patch that defensively also covers `from_string` *in case
   it's ever called* — it documents an environment capability, not a used
-  one. 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
-  (`routes/scenarios.py:2393-2395`, consumed at `routes/scenarios.py:2573`) indexes a **fixed
-  6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2385`), and
-  two more pick one of two literals by a flag (`routes/scenarios.py:3020-3022`, `routes/help.py:134`);
+  one. Since 2026-12 the sweep is kept by `tests/arch/test_no_template_from_string.py`, an AST
+  walk over `src/idraa` and the non-test `fair_cam` tree that fails on any `from_string`,
+  `from_code` or `compile_expression` attribute, a `from_string` or `render_template_string`
+  name, any reference (called, aliased by assignment, or held in a container) to `Template` or
+  `NativeTemplate` imported from `jinja2` (a type annotation alone is not flagged, and a local
+  name bound to a jinja2 module, `j = jinja2`, is followed), and any `from jinja2 ... import *`;
+  its allowlist is pinned empty, and mutation tests over synthetic sources show each shape
+  flagged while a comment, a string and `string.Template` are not. **Residual, what the walk
+  does not see:** a dynamic lookup such as `getattr(env, "from_string")`;
+  `env.template_class(source)` (the application reads `templates.env.template_class` to patch
+  `render`, so that attribute is not flagged); and template source reaching a loader (a
+  `DictLoader` or `FunctionLoader` fed request-derived text, then `get_template`). 125 of 128 `TemplateResponse` calls pass a literal path; the wizard step template
+  (`routes/scenarios.py:2412-2414`, consumed at `routes/scenarios.py:2592`) indexes a **fixed
+  6-element literal list** by an int bounds-checked to `1..6` (`routes/scenarios.py:2404`), and
+  two more pick one of two literals by a flag (`routes/scenarios.py:3039-3041`, `routes/help.py:134`);
   one `{% include %}` joins a registry slug into a path (`templates/help/_article.html:28`;
   slugs are code constants, `help_content.py:169`). None takes attacker-controlled text.
 - **CSP is not an XSS backstop (2026-10-23)** — `SecurityHeadersMiddleware` (§1) sends a
@@ -673,7 +719,11 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   `Environment.from_string()` / `jinja2.Template()` /
   `render_template_string()` with any request-derived string (a "custom
   report template" or "custom email template" feature would be the natural
-  way to reintroduce this class). The security-auditor persona
+  way to reintroduce this class). The static shapes listed above now
+  fail `tests/arch/test_no_template_from_string.py`; a legitimate use would have to be named in
+  its pinned-empty allowlist, which review sees. The residual shapes (a dynamic lookup, a call
+  of `env.template_class`, request-derived text handed to a template loader) are for the
+  reviewer. The security-auditor persona
   (`CLAUDE.md` → Review ceremony) checks new templating code against this
   invariant explicitly.
 
@@ -774,7 +824,7 @@ every caller passed a literal or a UUID). A guard in
 
 **Export**: CSV/XLSX formula-injection guarded by single-quote-prefixing any
 cell starting with `=+-@\t\r` (`utils/csv_export.py:33-40`, applied by `csv_response` to every cell and reused by
-`services/sample_export.py:68,181`); the XLSX verification workbook has its own superset guard, `_neutralize` (`services/verification_workbook.py:51-69`), which also prefixes a leading `\n` and
+`services/sample_export.py:68,181`); the XLSX verification workbook has its own superset guard, `_neutralize` (`services/verification_workbook.py:52-70`), which also prefixes a leading `\n` and
 legacy `{=...}` array-formula braces. PDF report
 strings pass through `rl_escape()` before hitting a reportlab `Paragraph`
 (`services/pdf_report.py:25-27,515-517,561` plus the by-threat-community
@@ -864,8 +914,8 @@ new export format must re-implement, not assume is "someone else's problem."
   `max_smes_per_fieldset` (`config.py:180-184`, default 20, env
   `MAX_SMES_PER_FIELDSET`) bounds the SME-estimate rows per fieldset through one
   shared validator (`schemas/wizard_step3.py:58-64`) that both fieldset models call;
-  the wizard applies it on every step-3/4 POST (`routes/scenarios.py:2707-2708`) and
-  again before finalize (`routes/scenarios.py:3255`). The finalize fit is further
+  the wizard applies it on every step-3/4 POST (`routes/scenarios.py:2726-2727`) and
+  again before finalize (`routes/scenarios.py:3274`). The finalize fit is further
   bounded per fit (`quantile_fit_maxiter` 200, `config.py:188`;
   `quantile_fit_wall_clock_ms` 500 ms, `config.py:193`) and per call
   (`finalize_wall_clock_ms` 5000 ms, `config.py:196`). The row schema rejects a
@@ -957,8 +1007,13 @@ own rate-limit-then-audit choke point
 raw email — `routes/users.py` invite and `routes/setup.py` first admin — were
 fixed in 2026-09 (advisory C4) and an AST guard,
 `tests/unit/test_audit_email_never_raw.py`, now fails on any email-keyed
-`changes=` literal not passed through `redact_email` — a tripwire: it does not
-see a `changes` dict assembled in a variable first). **Accepted residual:**
+`changes=` payload not passed through `redact_email`, whether a literal at the call or a bare
+name built in the same function (an assignment, `name[...] = ...`, `name.update(...)`,
+`dict(...)`; a bare name in place of the literal, `payload = base`, `payload.update(base)`,
+`payload |= base`, is followed to the dict it names in the same function) — a tripwire. It
+does not see a dict built in another function, received as a parameter or passed through a
+helper, and it accepts a value when `redact_email` (or any name containing "redact") appears
+anywhere inside it, so a value that mixes a redacted and a raw address passes). **Accepted residual:**
 user-create rows written BEFORE the C4 fix still hold the raw email — including
 for users since hard-deleted, whose own `user.delete` row is redacted, so the
 old create row is then the only place the address survives. They are not
@@ -1009,6 +1064,21 @@ replay additionally writes the existing `user.step_up_failed` row (first replay
 throttle when a client-IP trust strategy is configured (without one the
 throttle no-ops, as for every other step-up failure reason — a replay still
 needs the victim's session plus a captured assertion).
+
+**New action (2026-12): `user.login_passkey_inactive`.** Written by `login_passkey_verify` when a
+WebAuthn assertion VERIFIED (signature, counter, single-use challenge claim) for a credential
+whose owner is deactivated; `changes` is empty, `user_id` and `entity_id` are the owner, and the
+IP is the best-effort audit IP. Closes the gap in §12 item 13. **Write-amplification bound:** it
+needs a valid assertion from the deactivated user's own authenticator (random submissions fail
+verification first) and yields at most one row per challenge, because the challenge is claimed and
+the counter persisted before the branch: a resend of the same assertion fails the counter check or
+the claim. The per-source login throttle also counts the attempt when a client-IP trust strategy
+is configured. **No per-account ceiling:** the bound is one row per consumed challenge, and,
+unlike the failed-password-login rows (`_FAILED_LOGIN_AUDIT_CAP`, above), nothing caps these
+rows per account. Where a source throttle applies it limits the rate per source, not the total;
+where none applies (no client-IP trust strategy configured, or `auth_ip_max_failed_logins` of
+0) only the number of assertions the owner's authenticator will sign does. Each row still needs
+a valid assertion from the account owner's own authenticator.
 
 **New action (B6, 2026-08-15): `user.recovery_code_claim_lost`.** Written by
 `verify_totp_or_recovery` (`services/second_factor.py:159-172`) when a submitted
@@ -1081,6 +1151,219 @@ truth and the audit row is its immutable echo; the list repeats per scenario by 
 is bounded by the run's scenario and control counts. A run created before the feature has no
 such key in its audit row.
 
+## 11a. Cryptography inventory (CBOM)
+
+Not a trust boundary: an inventory that the boundary sections above draw on. The
+cryptography the application uses is recorded as a CycloneDX 1.7 Cryptography Bill of
+Materials in `docs/security/cbom.cdx.json`, following the CycloneDX "Authoritative Guide to
+CBOM": one `cryptographic-asset` component per algorithm, protocol and class of key material,
+the libraries that implement them at the versions pinned in `uv.lock`, `provides` /
+`dependsOn` links between them, and the source files where each is used.
+
+**Scope.** The file describes the software: what `src/idraa` and its pinned libraries do,
+whatever the deployment, plus the cryptography in the developer scripts, the container build
+and the CI definitions. It records classes of key material (type, size, how derived and
+where stored), never a value. Operator- and vendor-controlled cryptography (TLS at the edge,
+certificates, platform tunnels, operator API tokens, and the TLS settings of a PostgreSQL
+connection) depends on where and how the application is hosted and is kept by the operator
+as a separate deployment inventory outside this repository. The application itself
+terminates no TLS and makes no outbound HTTP(S) request at run time. Its only possible
+outbound connection is the database, when the operator configures PostgreSQL; the driver
+then authenticates with the method the server requests (SCRAM-SHA-256, MD5 or a cleartext
+password), and uses TLS as the operator's `DATABASE_URL` says.
+
+**Not in the inventory, on purpose.** `random.Random` in `src/idraa/services/shapley.py` and
+the numpy generators in `fair_cam` are statistical samplers, not cryptography. `uuid4` used as
+a row identifier is not listed (the session identifier is). Cookie attributes and security
+headers are not cryptographic assets; the boundary sections cover them. Compression and
+archive checksums are not listed, nor are HTTP clients in scripts that only reach a local
+test server.
+
+**Method.** Each entry was derived by reading the call site, and each library default by
+reading or calling the installed version (for example the password-hash parameters come from
+a hash the application's own context produced, and the passkey algorithm list from the
+registration options the library emits), not from library names. The document was validated
+against the CycloneDX 1.7 JSON schema with `cyclonedx-python-lib` (strict validator) and with
+`check-jsonschema` against the published `bom-1.7.schema.json`. The manual inventory was
+cross-checked with `semgrep` (registry Python and security-audit rule packs), `bandit`
+(cryptography, randomness, TLS and urlopen tests) and `cbomkit-theia` (certificate, key,
+secret and OpenSSL-configuration files in the tracked tree). Tool versions are in the file's
+`metadata.tools`. The scanners reported two `urlopen` build tasks (in the inventory as the
+TLS client) and the statistical sampler excluded above, and nothing else cryptographic. They
+are vulnerability and file scanners, not inventory tools: the uses that reach cryptography
+through a library (the database driver, the PDF library, name-based UUIDs) were found by
+review, not by them.
+
+**Kept true by** `tests/unit/test_cbom.py`: the file validates against the CycloneDX 1.7
+schema, its references resolve, every library it lists is at the `uv.lock` version, every
+cited file exists, and every file under `src/idraa` that imports a listed cryptographic
+module (or names one of a few cryptographic standard-library functions) is cited. So a new
+file that starts using cryptography, or a version change of a listed library, fails that
+test until the inventory is reviewed and updated. The test does not see a new cryptographic
+call inside a file that is already cited, cryptography reached through a library that is not
+on its list, or a dynamic import; those rest on review under §13. To validate by hand after
+an edit, from the repository root:
+
+```
+uv run python -c "import sys; from cyclonedx.schema import SchemaVersion; from cyclonedx.validation.json import JsonStrictValidator; e = JsonStrictValidator(SchemaVersion.V1_7).validate_str(open('docs/security/cbom.cdx.json').read()); sys.exit(str(e)[:2000] if e else 0)"
+```
+
+**Quantum-vulnerable assets.** The file marks these with a `nistQuantumSecurityLevel` of 0 (its
+convention for the level of every other algorithm is stated in `metadata.properties`). The
+public-key algorithms at level 0 are three passkey signature algorithms and nothing else:
+
+| Asset (`bom-ref`) | Algorithm | Where | Why it is in use |
+|---|---|---|---|
+| `alg:ed25519` | Ed25519 (COSE -8) | `src/idraa/services/webauthn_service.py` | On the application's registration list, after the ML-DSA parameter sets, for authenticators without ML-DSA |
+| `alg:ecdsa-p256-sha256` | ECDSA P-256 with SHA-256 (COSE -7) | same | Verification only, for passkeys registered before it left the list; new ones are refused |
+| `alg:rsassa-pkcs1-sha256` | RSASSA-PKCS1-v1_5 with SHA-256 (COSE -257) | same | As Ed25519 |
+
+New passkeys are offered ML-DSA-65, ML-DSA-87 and ML-DSA-44 (FIPS 204; COSE -49, -50, -48)
+first; `alg:ml-dsa-65`, `alg:ml-dsa-87` and `alg:ml-dsa-44` are the post-quantum signature
+algorithms in the inventory. Which one a passkey uses is the authenticator's choice from the
+list, and the account security page shows it for each passkey.
+
+The three in the table verify authentication signatures at the moment of login; no stored
+ciphertext or long-lived confidentiality depends on them. The application implements no key exchange and
+no public-key encryption. Everything else in the inventory is symmetric or hash-based:
+Argon2id, HMAC-SHA256 (signed cookies, CSRF tokens), HMAC-SHA1 (TOTP, by library default; and
+verify-only for session cookies signed by a release before 2026-12, #351), HKDF-SHA256,
+Fernet (AES-128-CBC with HMAC-SHA256), SHA-256 / SHA-384 digests and, with PostgreSQL, the
+driver's SCRAM-SHA-256.
+
+Two digests are also at level 0, for a different reason: they are classically weak. No
+security property of the application's own code rests on either. `alg:sha1` is unkeyed SHA-1
+in name-based UUIDs and git commit ids. `alg:md5` is the PDF library's file identifier. MD5
+has one conditional security use, which the operator controls and the inventory marks as
+such: the database driver answers with its legacy MD5 password method if a PostgreSQL server
+asks for it.
+
+## 11b. B11 — Development and release path (developer machine ↔ repository ↔ deployment)
+
+Not on the request path of §1. This is the path by which code and configuration reach the
+running application, and every control in §2–§11 is only as good as the code that is
+deployed, so it is a boundary in its own right. Added 2026-12-18. Two kinds of evidence
+are used: tracked files, cited by line as elsewhere, and GitHub-side settings, which are not
+in the tree and cannot be pinned by the citation manifest (§13). The settings below were
+read from the GitHub API on 2026-12-18 and are re-read at each periodic re-audit.
+`docs/supply-chain.md` describes the same tooling from the dependency side; this section
+does not repeat its detail.
+
+**What is on each side.**
+
+- **Developer/operator machine.** One maintainer account administers the repository and
+  the deployment, and development, review and deployment are all done from that machine.
+  It holds the credentials that act for the maintainer, among them the GitHub CLI's
+  credential, the hosting platform's API token and the DNS provider's API token, kept in
+  the operating system's credential store and not in the working tree, and the review
+  tooling's API key (§12 item 11). Deployment
+  configuration and the deploy wrapper are operator-local files that the repository
+  refuses to track, as are agent and tool state directories and environment files
+  (`scripts/lint_tracked_paths.py:21-69`, run at every commit:
+  `.pre-commit-config.yaml:96-99`).
+- **Coding-agent sessions.** Implementation and review are largely done by coding-agent
+  sessions (the review ceremony's implementers and reviewers; their commits carry a
+  `Co-Authored-By` trailer). A session runs on the developer machine under the
+  developer's operating-system account, so it is on the developer side of this
+  boundary, not a separate principal. What a session may do is set by the operator's
+  agent configuration, which is operator-local. The project's route into `main` is the
+  same for a session's work as for hand-written work: commit hooks, the pre-push gate, a
+  pull request and the required checks.
+- **Repository (GitHub).** `main` is a protected branch: GitHub merges a pull request
+  into it only when three status checks have passed (`ci-success`,
+  `secrets (gitleaks, full history)` and `dependency-review`) on a branch that is up to
+  date with `main`, and it refuses force-pushes to and deletion of `main`. `ci-success`
+  is the aggregator §12 item 12 describes. These rules are repository settings, which
+  the account that administers the repository can change (assumption 1).
+- **CI (GitHub Actions).** Two tracked workflows. Both run with a read-only token
+  (`.github/workflows/ci.yml:22-23`, `.github/workflows/dependency-review.yml:15-16`; the
+  repository's default workflow token permission is also read-only), check out without
+  persisting that token, and trigger on `pull_request` (`.github/workflows/ci.yml:14-15`),
+  never `pull_request_target`, so a pull request from a fork runs without write access.
+  No workflow reads a repository secret (`tests/arch/test_workflows_no_secrets.py`, in
+  the `gate` job), and the repository defines no Actions secret or variable. Every
+  third-party action is pinned to a commit SHA; `zizmor` checks the workflows in the
+  `sast` job (`.github/workflows/ci.yml:62-63`), which `ci-success` needs. The `gate` job
+  runs the local gate script itself (`.github/workflows/ci.yml:45-46`), so CI and the
+  pre-push gate run the same steps from the same file.
+- **Deployment.** No workflow deploys the application or holds a deployment credential:
+  the only image build in CI does not push (`.github/workflows/ci.yml:146-149`). A
+  deployment is a manual act by the operator, on the operator machine. The operator's
+  procedure is to deploy through an operator-local wrapper whose deploy command fetches
+  `origin/main` and checks that commit out afresh for the build, so that what is
+  deployed is a commit on `main` and not the state of a working tree. This is a
+  procedure, not something the platform enforces: the platform accepts a deployment
+  from whoever holds its token (assumption 1). (The wrapper is untracked, so it has no
+  line citation; it was read on the operator machine on 2026-12-18.) The image is built from the hash-pinned
+  lock (`uv sync --frozen --no-dev` in the `Dockerfile`) on a digest-pinned base image.
+  The repository also publishes a static site from a separate branch through GitHub
+  Pages; that site is not the application, and it rests on the same assumptions as the
+  repository.
+
+**STRIDE.**
+
+- **S (acting as the maintainer)**: the credentials that act for the maintainer are held
+  in the operating system's credential store, never in a tracked file, and the scanners
+  in the **I** row exist to keep them out of the repository.
+- **T (code on the way into `main`)**: the required checks above, run by GitHub on its
+  own runners, not on the developer machine; the pre-push stage runs the same gate
+  locally first (`.pre-commit-config.yaml:138-144`). Dependencies are installed from
+  `uv.lock` by hash, and a pull request that introduces a dependency with a known
+  high-severity vulnerability fails `dependency-review`
+  (`.github/dependency-review-config.yml:3`). Changes to the workflows, the gate scripts,
+  their tests and this document are gate-integrity paths under the review ceremony
+  (§12 item 12).
+- **T (`main` on the way to production)**: the deploy procedure above takes its source
+  from `origin/main`; CI has no route to the platform at all.
+- **R**: every commit on `main` after the initial seed is the squash merge of a pull
+  request (re-derived from the first-parent history on 2026-12-18), which GitHub records
+  together with its checks. Agent-written commits name the model in a trailer. A commit
+  hook guards against committing to the project's private archive by mistake: it refuses
+  a commit in a checkout whose `origin` is named as that archive
+  (`.pre-commit-config.yaml:104-107`).
+- **I (secrets leaving the machine)**: gitleaks at commit, over the full history at push
+  (`.pre-commit-config.yaml:79-89`) and again in CI (`.github/workflows/ci.yml:119-136`);
+  GitHub secret scanning with push protection on the repository; the tracked-path
+  denylist above. CI holds no secret, so a workflow run has none to disclose.
+- **E (from CI to the repository or to production)**: a workflow run has a read-only
+  token, no secret and no deployment credential, so code that runs in CI (a pull
+  request's own changes, a dependency, an action) cannot write to the repository or
+  reach the deployment from there.
+
+**Scanners.** Each sees a different thing; none is a substitute for another.
+
+| Scanner | Looks at | Where it acts |
+|---|---|---|
+| gitleaks | committed content, full history | commit and push hooks; required check |
+| GitHub secret scanning | pushed content, provider token formats | push protection; Security tab |
+| `scripts/sca_gate.py` (pip-audit) | the runtime dependency set (`scripts/sca_gate.py:121-125`) | local gate (`scripts/run_local_gate.py:458`), so also the `gate` job |
+| `dependency-review` | dependencies a pull request adds or changes | required check |
+| Dependabot alerts and security updates | the whole lock file, dev dependencies included | Security tab; pull requests (security updates enabled 2026-12-18) |
+| Dependabot version updates | the lock file, the workflows' actions, the base image (`.github/dependabot.yml:5-40`) | monthly pull requests; a release-age cooldown for packages and the base image |
+| CodeQL (GitHub default setup) | first-party code and the workflows | pull requests and a weekly run; Security tab |
+| `ruff` security rules, `zizmor` | first-party Python; the workflows | `sast` job, needed by `ci-success` |
+
+Findings that land in the Security tab are triaged by the maintainer; the checks that
+block a merge are the three required ones.
+
+**Assumptions this boundary rests on.** The repository cannot enforce these itself.
+
+1. The maintainer's machine, its operating-system account, and the maintainer's GitHub,
+   hosting-platform and DNS accounts are under the maintainer's sole control. The
+   controls above check the content of what is pushed and merged; they do not
+   distinguish the maintainer from another holder of the maintainer's credentials.
+2. Agent sessions act within the permissions the operator gives them, and treat text
+   from outside the repository as data, not instruction.
+3. Changes to gate-integrity paths are reviewed before they merge. That is project
+   policy, carried out by the review ceremony.
+4. What is deployed is what `main` holds at that moment, so the checks on the way into
+   `main` are the checks on what reaches production.
+5. GitHub, the hosting platform and the DNS provider enforce branch rules, run workflows
+   and store credentials as they document.
+
+The credentials on the operator machine are part of the operator's deployment inventory
+(§11a, scope), together with their rotation; neither is recorded in this repository.
+
 ## 12. Known gaps / follow-ups
 
 None of these are active vulnerabilities as of this sweep — they're the
@@ -1110,9 +1393,12 @@ watching:
    promotion stays analyst/admin (#51; help copy #285). Not a defect.
 6. The `uat_basic_auth` boundary (§2a) was **entirely absent** from this
    document's first version — found only by the 2026-08-05 full re-audit, not
-   by any per-PR review. Nothing automated enumerates the middleware stack
-   against this doc's boundary list, so a future middleware could go
-   undocumented the same way. §13's cadence is the only control.
+   by any per-PR review. Since 2026-12
+   `tests/arch/test_threat_model_names_every_middleware.py` fails when an installed middleware
+   (its class name, or the dispatch name of a function-style one) is not named in backticks in
+   this document, so a future middleware can no longer go unmentioned the same way. Residual: it
+   checks that each middleware is NAMED, not that its boundary analysis is adequate; §13's
+   cadence remains the only control for that.
 7. **Cross-org 404 access logging (C1 partial, 2026-08-09).** RBAC 403s now log
    (§6/§11), but a cross-org `*_for_org` **404** — the IDOR-probe signal — still
    leaves no request-level trace carrying user identity. A proper fix is a
@@ -1120,7 +1406,7 @@ watching:
    amplifying anonymous asset 404s), out of scope for the C1/C2 cheap-win batch
    because it changes the middleware stack. Tracked in GHSA-46jj-823j-mjj9's open checklist (C1).
 8. ~~**Non-atomic per-account lockout counter**~~ — **CLOSED 2026-08-15.**
-   `register_failed_login` (`services/auth.py:393-434`) was a plain
+   `register_failed_login` (`services/auth.py:419-460`) was a plain
    read-modify-write (`user.failed_login_count += 1`) that lost increments under
    concurrency (~1 of 5 retained). It now does a guarded
    `UPDATE users SET failed_login_count = failed_login_count + 1` with a `CASE`
@@ -1158,7 +1444,8 @@ watching:
     API key only from the OS keyring (macOS Keychain; on Linux the secret service); the checker
     from the Keychain or, off macOS, from a per-command environment variable. CI never
     holds the key (pinned by `tests/arch/test_workflows_no_secrets.py` since 2026-10-23), and neither tool is a boundary of the running application. Listed so the
-    quarterly re-audit knows the flows exist.
+    quarterly re-audit knows the flows exist. §11b covers the developer machine as a
+    boundary; this item covers only what these two tools send off it.
 12. ~~**Merge-gate integrity (#277)**~~ — **CLOSED 2026-12-12.** Every test this document
     names as a pin blocks a merge only through `ci-success`. It used to fail only when a
     needed job's result was `failure` or `cancelled`, so a needed job that gained a
@@ -1186,11 +1473,15 @@ watching:
     gate-integrity path. The pin lives in the same repository as `ci.yml`; every edit to
     `.github/**` or `tests/arch/**` is, by project policy (the review ceremony's
     gate-integrity paths, not a GitHub-enforced review), a reviewed change.
-13. **WebAuthn login: an inactive user's passkey use advances the counter with no
-    audit row (C3 in GHSA-46jj-823j-mjj9, open).** `login_passkey_verify` writes
-    `sign_count`/`last_used_at` before its active-user check, and the inactive
-    branch returns without an `AuditWriter` call (`routes/auth.py:434-440`); the
-    request-end commit persists the counter. Low: the account is already inactive.
+13. ~~**WebAuthn login: an inactive user's passkey use leaves no audit row (C3 in
+    GHSA-46jj-823j-mjj9).**~~ — **CLOSED 2026-12.** `login_passkey_verify` still writes
+    `sign_count`/`last_used_at` before its active-user check; the inactive branch
+    (`routes/auth.py:434-453`) now also writes a `user.login_passkey_inactive` row (§11) when
+    the credential's owner exists, pinned by `tests/integration/test_login_passkey.py`. The
+    counter still advances for an inactive account (the request-end commit persists it).
+    Accepted: the assertion did verify, the account is already inactive, and the advance only
+    makes a resend of that assertion fail the counter check. The new rows are bounded one per
+    consumed challenge, with no per-account ceiling (§11).
 14. **Attribution leave-one-out time grows with the square of a scenario's control count
     (#299, #301).** Leave-one-out has no control cap, there is no per-scenario cap
     on links (explicit plus inherited org-wide), and the evaluation budget (§10) counts
@@ -1204,7 +1495,7 @@ This is a living document, kept current three ways.
 
 **Reactive (per-PR).** `CLAUDE.md` → Review ceremony → Security-auditor
 persona (operator-local, as is the `security-auditor` skill it loads) requires the security-auditor role to check, at every milestone
-PR-gate and whenever a PR touches a boundary listed in §2–§11, whether this
+PR-gate and whenever a PR touches a boundary listed in §2–§11b, whether this
 document needs updating — and to include that update in the same PR rather
 than deferring it; since #262 every design spec's Risk-assessment table names the boundaries it changes, checked at the plan-gate. A boundary section whose file:line citations no longer
 match the code is itself a finding.
@@ -1226,6 +1517,23 @@ method that works (used for the 2026-08-05 pass): three parallel reviewers
 split §1–§5 / §6–§8 / §9–§13, each instructed to open every cited file:line
 and independently re-derive every counting claim, rather than confirming the
 doc's own prose. Findings are then applied as one consolidated pass.
+
+**Cryptography inventory (§11a).** Re-derive `docs/security/cbom.cdx.json` from the code, and
+ask the operator to refresh the deployment inventory, after any change to a cryptographic
+library (added, removed or version-bumped) or to a cryptographic call site, and whenever
+the published post-quantum transition dates change: NIST IR 8547,
+the CA/Browser Forum's certificate requirements, or the browsers' and authenticators' support
+for post-quantum signature and key-exchange algorithms. The drift test catches only part
+of the first trigger; §11a says which part.
+
+**Development and release path (§11b).** Re-read §11b against the tree and against the
+GitHub-side settings (branch protection, the default workflow token permission, the defined
+Actions secrets and variables, and which scanners are enabled) at every periodic re-audit, and
+after any change to a workflow's triggers, permissions or secrets, to branch protection, to
+who can administer the repository, the deployment or the domains, to where or how a deployment is started,
+to where the operator's credentials are kept, or to the set of scanners. The citation manifest
+pins the tracked files §11b cites; it cannot pin a GitHub setting or the untracked deploy
+wrapper, so those are checked by hand each time.
 
 Practical note for re-auditors: the highest-yield check is not "is this
 mechanism still correct" (they usually are) but "did an unrelated edit to a
