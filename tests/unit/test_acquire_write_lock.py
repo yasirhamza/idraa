@@ -5,14 +5,13 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
-from sqlalchemy.dialects import postgresql
-
 from idraa.db import acquire_write_lock
 
 
 async def test_postgres_takes_a_transaction_scoped_advisory_lock() -> None:
     db = AsyncMock()
-    db.get_bind = MagicMock(return_value=MagicMock(dialect=postgresql.dialect()))
+    db.get_bind = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
 
     await acquire_write_lock(db, key=7)
 
