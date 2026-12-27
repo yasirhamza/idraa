@@ -14,9 +14,9 @@ an app-security artifact, and isn't covered here.
 
 **Status.** Drafted 2026-08-05 from a live code sweep (not carried forward
 from an earlier doc — none existed). **First full re-audit 2026-08-05, second
-2026-10-23** — each time every file:line citation was re-opened and every
+2026-10-23, third 2026-12-26** — each time every file:line citation was re-opened and every
 counting claim re-derived against the tree by three parallel reviewers, with
-findings applied in one consolidated pass (see §13 for what the first caught
+corrections to this document applied in one consolidated pass (see §13 for what the first caught
 and why the periodic pass exists). Every claim below cites a file:line as of
 the latest re-audit; re-verify before trusting an old citation, per the
 project's own "point-in-time observation" convention.
@@ -182,12 +182,23 @@ docstring).
   from the default executor that Monte-Carlo run computes saturate (§10). This
   keeps the single event loop non-blocking (was a measured 13.7× head-of-line
   block) while preserving the timing-equal anti-enumeration property (both
-  branches offloaded identically, exactly one verify each).
+  branches offloaded identically, exactly one verify each). Hashing a NEW password (`/setup`,
+  the admin invite) is not offloaded: one Argon2 hash on the event loop, on first-run setup
+  and on a step-up-gated admin route only.
+- **S (weak or shared secrets at boot)**: the app refuses to boot with the checked-in default
+  `SESSION_SECRET` in any environment but `test`, and in `prod` with one under 32 characters
+  (`config.py:463-499`). In `prod` it also refuses a missing, short (under 32) or
+  `SESSION_SECRET`-equal `MFA_ENCRYPTION_KEY` (`config.py:574-622`; dev and test fall back to
+  deriving the TOTP key from `SESSION_SECRET` when it is unset), and a `localhost` RP-ID or an origin that is not https or not on
+  the RP-ID's host (`config.py:531-571`). The pre-gate credential has its own boot check (§2a).
 - **D/brute-force**: two independent DB-backed throttles — per-account lockout (5 attempts/900s,
   `config.py:355-356`; `services/auth.py:410-460`; a store error fails the request) and per-source
   `LoginAttempt` (20/900s/900s, `config.py:401-403`; fail-open, `services/login_throttle.py`).
   `/login` and `/login/mfa` apply both, passkey login only per-source; step-up code/password verify
   only per-account (`routes/step_up.py:124`), step-up passkey only per-source (`routes/step_up.py:217,245`).
+  An admin can clear a per-account lockout early (`POST /users/{user_id}/unlock`,
+  `routes/users.py:556-586`: ADMIN role and step-up, org-scoped, audited `user.login_unlocked`);
+  per-source blocks are not cleared and expire on their own.
   **Both counters are now atomic (2026-08-15).** The per-account counter
   (`register_failed_login`) was a non-atomic read-modify-write that lost
   increments under concurrency (~1 of 5 retained); it now does a guarded
@@ -211,7 +222,7 @@ docstring).
   an accepted algorithm does not lock its user out. Residual, usability only: some clients are
   reported to ignore the offer and save an ES256 passkey before the server refuses it; that
   passkey is unknown to the server, cannot sign in, and the refusal message says to delete it.
-  Every options call lists all of the user's credentials in `excludeCredentials`, so a conforming
+  Every registration options call lists all of the user's credentials in `excludeCredentials`, so a conforming
   client stops before it replaces a working one; a client that ignored that list too could
   replace it, and the user would sign in with password and second factor. **WebAuthn challenge
   single-use (advisory GHSA-46jj-823j-mjj9 B5, 2026-09):** challenges are
@@ -424,7 +435,7 @@ docstring).
   than an attacker-driven write amplifier). Gating is 100% per-route (no
   `APIRouter(dependencies=...)` blanket gate found) — all 80 state-changing
   handlers across `routes/*.py` (every one a POST: no PUT/PATCH/DELETE route exists;
-  re-derived 2026-10-23) were diffed against an auth dependency; the 6 unguarded are the
+  re-derived 2026-12-26) were diffed against an auth dependency; the 6 unguarded are the
   pre-authentication login POSTs (`routes/auth.py:129,274,360,368`) plus
   `POST /logout` (`routes/auth.py:472-476`, takes `user: User | None =
   Depends(current_user)` — no-op on an already-logged-out session, correct
@@ -459,8 +470,12 @@ docstring).
   remains (`routes/users.py:321-344`, `services/users.py:153-188`, idraa#83). The role is
   re-read from the `users` row on every request (`middleware/session.py:58-60`), so a
   demotion takes effect on the next request; deactivation also revokes live sessions
-  (cited in §3). Measured 2026-10-23: REVIEWER is named only in the same
+  (cited in §3). `/users/{id}/delete` holds the same invariant: self-delete is refused and the
+  DELETE carries the same another-active-admin predicate. Measured 2026-12-26: REVIEWER is named only in the same
   four-role allowlists as VIEWER (five since #315, on the 7 GET routes above), so its reach equals VIEWER's.
+- **Interactive API docs:** outside `ENVIRONMENT=prod`, `/api/docs` and `/api/openapi.json` are
+  served without authentication (`app.py:1214-1216`; schema only, no data); `prod` disables both.
+  The default is `dev`, so an internet-facing install must set `ENVIRONMENT=prod`.
 - **Export role (#315, 2026-11):** taking data away as a file needs ANALYST or ADMIN. One
   dependency, `require_export_role` (`routes/deps.py:198-199`, the `EXPORT_ROLES` pair), gates
   13 of the 14 routes behind EXPORTS step-up (§5): the scenario, control, control-library,
@@ -486,8 +501,8 @@ docstring).
 
 ## 7. B7 — Multi-tenancy / org boundary (IDOR)
 
-- **I/E**: repository reads of org-scoped tables take `organization_id` (`repositories/scenario_repo.py:65-82`,
-  `repositories/run_repo.py:27-41`); the pin-resolution lookup `get_override_by_version`
+- **I/E**: repository reads of org-scoped tables take `organization_id` (`repositories/scenario_repo.py:65-86`,
+  `repositories/run_repo.py:27-39`); the pin-resolution lookup `get_override_by_version`
   (`repositories/scenario_library_repo.py:361-384`, no production caller) also requires
   `organization_id` since #292, though its shape is invisible to the checker below;
   the codebase follows a "no bare-PK / no existence-oracle" convention —
@@ -511,8 +526,8 @@ docstring).
   fixed text or enum values (the org-wide refusal is fixed text too); the slug comes back only
   as JSON via `| tojson` in a single-quoted `x-data` (`templates/controls/form.html:343`;
   breakout-tested, `tests/routes/test_controls_derived_link_form.py`).
-- **Org-wide controls (issue #299):** the run-create freeze, the scenario detail and edit
-  pages and the run-create preview read org-wide controls through
+- **Org-wide controls (issue #299):** the run-create freeze, the scenario create, detail and
+  edit pages (error re-renders included) and the run-create preview read org-wide controls through
   `ControlRepo.list_org_wide_meta` (`repositories/control_repo.py:68`), and the run-detail
   legacy note through `ControlRepo.count_org_wide_meta` (no line number of its own), both
   filtered by `organization_id` plus the published-and-operating predicate, so another org's
@@ -594,19 +609,24 @@ docstring).
   inside a nested function, lambda or comprehension also clears it, and any comparison on
   `x.organization_id` counts (including `is None`), not only one against the caller's organisation. Additionally, the checker parses only the
   `<expr>.get(Model, id)` shape on a bare model name: a `select(Model).where(Model.id == x)`
-  with no org predicate (the dead method above; `services/reports.py:1709-1735`'s legacy
-  fallback), an aliased or attribute-qualified model, and the two org-child tables in
+  with no org predicate (six fetch-then-check sites, two in the library-override service and
+  four in the import-preview confirms, compare `organization_id` right after the fetch; the run
+  executor polls its own run's status by id; and three functions in `services/reports.py` make
+  no check of their own and are reached only with an org-checked run: `_resolve_scenarios` at `services/reports.py:1114` and `_build_scenario_provenance` at
+  `services/reports.py:1765`, which run for every PDF, and the null-snapshot fallback at
+  `services/reports.py:1709-1735`; the run's scenario ids were frozen from an org-scoped fetch
+  at run creation), an aliased or attribute-qualified model, and the two org-child tables in
   `NON_ORG_COLUMN_MODELS` are never flagged; allowlist staleness is closed by the parity
   test below (2026-10-01). A suppression's *reason* is human-asserted, never verified — the
   security-auditor persona (`CLAUDE.md` → Review ceremony) is the backstop for both: reading
   new lookups of those shapes and each suppression's reason for whether it is really true.
-- **Org scoping has two sources; one is single-org-only (re-audit 2026-10-23):** 44
+- **Org scoping has two sources; one is single-org-only (re-checked 2026-12-26; #293, open):** 44
   `require_sole_org(db)` call sites in 11 route modules (controls 15, overlays 9, reports 4,
   runs 3, users 3, six more with 1–2 each) scope by `select(Organization).first()` — the
   first org row, no ORDER BY (`services/org.py:25-33`) — not by the caller's
   `user.organization_id`. Correct only while exactly one org exists (the sole constructor is
   `/setup`, `routes/setup.py:106`); all of them pass the checker. Any
-  multi-tenancy work must replace them, and the legacy fallback above, first.
+  multi-tenancy work must replace them, and the three unscoped report selects above, first.
 - **Threat Agent Library canonical catalog is deliberately NOT org-scoped
   (2026-10-01):** `ThreatCommunity` (`models/threat_community.py`) has no
   `organization_id` column — P1 ships a single canonical, shared catalog
@@ -636,7 +656,8 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   (`templates.env.autoescape` is the `select_autoescape` closure) and
   confirmed total — all 147 tracked templates are `.html`, so autoescape covers every
   one; the two `| safe` bypasses emit app-built markup only (`app.py:158`'s `csrf_field()`
-  Markup, the segno TOTP SVG at `templates/account/_totp.html:12`). **Alpine `x-data` is the sharp edge**: an attribute the browser
+  Markup, the segno TOTP SVG at `templates/account/_totp.html:12`), and three further `Markup` constructors
+  (`app.py:581,603`, `formatting.py:59`) escape every interpolated value. **Alpine `x-data` is the sharp edge**: an attribute the browser
   HTML-decodes before Alpine evaluates it as a JS expression, so autoescape is
   no defense there — the value must be JSON-encoded via `| tojson` inside a
   single-quoted attribute. The money-field / loss-readout `x-data` sites do
@@ -649,14 +670,15 @@ prompted by a review flag that Jinja2 is a known SSTI vector):
   headless-Chromium PoC (self-XSS: `form_raw` reflects only the requester's own
   submission, and CSRF blocks cross-site forging, so not remotely weaponizable
   today — but any future feature reflecting ANOTHER user's data through this
-  pattern makes it cross-user). Now fixed: all three adopt the single-quoted +
-  `| tojson` idiom, `data_table.html`'s `page_size` x-data gets a defensive
+  pattern makes it cross-user). Now fixed: the two that remain (pl/sl;
+  the tef selector was removed in #318) use the single-quoted + `| tojson` idiom, `data_table.html`'s `page_size` x-data gets a defensive
   `| int`, and a source-grep guard (`tests/unit/test_scenario_form_xdata_escaping.py`)
   fails if any dist selector regresses to the raw shape; #268's link select reflects its slug the same way (§7).
 - **4xx JSON error bodies** — encoded so markup characters are inert when HTMX swaps them
   into the page: `HtmlSafeJSONResponse` (`utils/safe_json.py:29`) writes `<`, `>` and `&` as JSON
   unicode escapes, and the `HTTPException`, framework-exception and request-validation handlers in
-  `app.py` all return it.
+  `app.py` all return it. `tests/arch/test_json_error_bodies_use_safe_response.py` fails on a raw
+  `JSONResponse` in `src/idraa` and pins the hand-built JSON responses per file.
 - **URL-context injection (href)** — a third class, distinct from both:
   autoescape escapes `&<>"'` in an `href` value, preventing attribute
   breakout, but does not validate the URL scheme, so `javascript:` survives
@@ -838,6 +860,10 @@ CSV/XLSX formula injection and the PDF TOC/URI vector have explicit, already
 mitigated, code paths — not open findings, but exactly the class of thing a
 new export format must re-implement, not assume is "someone else's problem."
 
+**Who may export:** every data export needs the export role (analyst or admin, §6) and EXPORTS
+step-up (§5). The run PDF is open to every role under the same step-up; the user list is
+ADMIN-only under ADMIN step-up.
+
 ## 10. B10 — Run execution / Monte Carlo (resource exhaustion)
 
 - **D (RAM / OOM)**: `mc_iterations_max` (`config.py:65-81`, default
@@ -897,9 +923,10 @@ new export format must re-implement, not assume is "someone else's problem."
   6-thread (2-vCPU) default pool — and an auth flood starve runs — trading A3's
   event-loop block for a cross-boundary starvation DoS. New RAM term: each
   concurrent Argon2 verify holds ~64 MiB (`m=65536`), so the pool adds
-  `argon2_max_threads × 64 MiB` ≈ 256 MiB transient at the default, atop the MC
-  budget (`config.py:275-279`) — fits the 4 GB VM; re-derive with the MC caps if
-  the VM shape changes.
+  `argon2_max_threads × 64 MiB` ≈ 256 MiB transient at the default, atop the run
+  budget, which now includes one attribution phase; the sizing note is `config.py:275-287`
+  (its attribution figures are from a macOS bench, not measured on Fly). Re-derive with the MC
+  caps if the VM shape changes.
 - **D (inputs that size the sampler and the wizard fit, #256).** Two caps bound
   user-supplied inputs before they reach the engine or the elicitation fit; both
   predate the 2026-08-05 audit and were simply never listed here. (1) **σ cap:** a
@@ -1020,8 +1047,8 @@ old create row is then the only place the address survives. They are not
 rewritten automatically, because rewriting audit history undermines its
 tamper-evidence; an erasure request for such a user needs a manual, audited
 redaction of that one row. Financial values are NOT redacted: the SME-estimate row stores the raw low/high
-next to an order-of-magnitude bucket (`bucket_amount`, `audit.py:119-137`; both at `services/wizard_finalize.py:759-762`). 70+ call sites spot-
-checked across controls/runs/scenarios/users all logged correctly; **not**
+next to an order-of-magnitude bucket (`bucket_amount`, `audit.py:119-137`; both at `services/wizard_finalize.py:759-762`). 70+ of what are now about
+110 call sites spot-checked across controls/runs/scenarios/users all logged correctly; **not**
 verified as an exhaustive per-route coverage matrix — flagged as a known
 gap, not a finding of an actual miss.
 The operator CLI `python -m idraa auth reset-mfa` (§3) writes its `user.mfa_admin_reset` and
@@ -1195,7 +1222,9 @@ through a library (the database driver, the PDF library, name-based UUIDs) were 
 review, not by them.
 
 **Kept true by** `tests/unit/test_cbom.py`: the file validates against the CycloneDX 1.7
-schema, its references resolve, every library it lists is at the `uv.lock` version, every
+schema, its references resolve, every library it lists is at the `uv.lock` version
+(except the Python standard library and the OpenSSL bundled in the `cryptography` wheel, whose
+version is checked by hand), every
 cited file exists, and every file under `src/idraa` that imports a listed cryptographic
 module (or names one of a few cryptographic standard-library functions) is cited. So a new
 file that starts using cryptography, or a version change of a listed library, fails that
@@ -1245,7 +1274,7 @@ running application, and every control in §2–§11 is only as good as the code
 deployed, so it is a boundary in its own right. Added 2026-12-18. Two kinds of evidence
 are used: tracked files, cited by line as elsewhere, and GitHub-side settings, which are not
 in the tree and cannot be pinned by the citation manifest (§13). The settings below were
-read from the GitHub API on 2026-12-18 and are re-read at each periodic re-audit.
+read from the GitHub API on 2026-12-26 and are re-read at each periodic re-audit.
 `docs/supply-chain.md` describes the same tooling from the dependency side; this section
 does not repeat its detail.
 
@@ -1272,7 +1301,10 @@ does not repeat its detail.
 - **Repository (GitHub).** `main` is a protected branch: GitHub merges a pull request
   into it only when three status checks have passed (`ci-success`,
   `secrets (gitleaks, full history)` and `dependency-review`) on a branch that is up to
-  date with `main`, and it refuses force-pushes to and deletion of `main`. `ci-success`
+  date with `main`, and it refuses force-pushes to and deletion of `main`. The rules
+  apply to administrators too. They do not require a pull request or an approving review: what
+  GitHub enforces is the three checks; that changes arrive by reviewed pull request is project
+  policy (for gate-integrity paths, assumption 3). `ci-success`
   is the aggregator §12 item 12 describes. These rules are repository settings, which
   the account that administers the repository can change (assumption 1).
 - **CI (GitHub Actions).** Two tracked workflows. Both run with a read-only token
@@ -1294,8 +1326,13 @@ does not repeat its detail.
   deployed is a commit on `main` and not the state of a working tree. This is a
   procedure, not something the platform enforces: the platform accepts a deployment
   from whoever holds its token (assumption 1). (The wrapper is untracked, so it has no
-  line citation; it was read on the operator machine on 2026-12-18.) The image is built from the hash-pinned
+  line citation; it was read on the operator machine on 2026-12-26, and refuses to
+  release unless the operator names that commit.) The image is built from the hash-pinned
   lock (`uv sync --frozen --no-dev` in the `Dockerfile`) on a digest-pinned base image.
+  These build inputs are pinned neither by the lock nor by a hash: the `uv`
+  installer, which the `Dockerfile` pins by version only; the Dockerfile frontend image
+  (`docker/dockerfile`, tag 1.7), pinned by tag only; and the build backends of the two first-party
+  packages (`hatchling`; `setuptools` and `wheel`), resolved from PyPI at build time (§12 item 15).
   The repository also publishes a static site from a separate branch through GitHub
   Pages; that site is not the application, and it rests on the same assumptions as the
   repository.
@@ -1307,8 +1344,8 @@ does not repeat its detail.
   in the **I** row exist to keep them out of the repository.
 - **T (code on the way into `main`)**: the required checks above, run by GitHub on its
   own runners, not on the developer machine; the pre-push stage runs the same gate
-  locally first (`.pre-commit-config.yaml:138-144`). Dependencies are installed from
-  `uv.lock` by hash, and a pull request that introduces a dependency with a known
+  locally first (`.pre-commit-config.yaml:138-144`). Run-time and development
+  dependencies are installed from `uv.lock` by hash (the build backends are not: §12 item 15), and a pull request that introduces a dependency with a known
   high-severity vulnerability fails `dependency-review`
   (`.github/dependency-review-config.yml:3`). Changes to the workflows, the gate scripts,
   their tests and this document are gate-integrity paths under the review ceremony
@@ -1340,7 +1377,7 @@ does not repeat its detail.
 | `dependency-review` | dependencies a pull request adds or changes | required check |
 | Dependabot alerts and security updates | the whole lock file, dev dependencies included | Security tab; pull requests (security updates enabled 2026-12-18) |
 | Dependabot version updates | the lock file, the workflows' actions, the base image (`.github/dependabot.yml:5-40`) | monthly pull requests; a release-age cooldown for packages and the base image |
-| CodeQL (GitHub default setup) | first-party code and the workflows | pull requests and a weekly run; Security tab |
+| CodeQL (GitHub default setup) | first-party code and the workflows | pull requests, pushes to `main` and a weekly run; Security tab |
 | `ruff` security rules, `zizmor` | first-party Python; the workflows | `sast` job, needed by `ci-success` |
 
 Findings that land in the Security tab are triaged by the maintainer; the checks that
@@ -1357,7 +1394,9 @@ block a merge are the three required ones.
 3. Changes to gate-integrity paths are reviewed before they merge. That is project
    policy, carried out by the review ceremony.
 4. What is deployed is what `main` holds at that moment, so the checks on the way into
-   `main` are the checks on what reaches production.
+   `main` are the checks on what reaches production. The exception is the deployment
+   configuration (VM shape, environment, mounts), which is operator-local and passes through
+   none of these checks.
 5. GitHub, the hosting platform and the DNS provider enforce branch rules, run workflows
    and store credentials as they document.
 
@@ -1386,8 +1425,10 @@ watching:
    CLAUDE.md's own correction note — fixed to 7 in the same re-audit, which
    is the kind of thing only a cross-document check catches.
 4. `fly.toml:4`'s `uat-deploy.yml` comment (§2) references a workflow file
-   that doesn't exist — cosmetic, low severity. Still open (re-confirmed by
-   the 2026-08-05 re-audit).
+   that doesn't exist, and the operator-local deploy wrapper's token-rotation note still says to
+   copy the deploy token into an Actions secret for it. No such secret exists (checked
+   2026-12-26), but following the note would put a deployment credential in CI, against §11b.
+   Both are operator-local comments to correct. Still open.
 5. ~~`REVIEWER` (§6) functions almost entirely as a read-only allowlist member~~
    — **CLOSED 2026-10-23**: the owner kept the reviewer role read-only by design;
    promotion stays analyst/admin (#51; help copy #285). Not a defect.
@@ -1488,6 +1529,17 @@ watching:
     evaluations, not their cost, so one run can hold the attribution slot for a long time while
     every other run's attribution queues behind it. Availability only: memory stays bounded by
     the byte budget. Tracked in #301.
+15. **Build backends and two image-build inputs are not hash-pinned.** `hatchling`, `setuptools` and `wheel` are resolved from
+    PyPI whenever the first-party packages are built, and the image installs `uv` by version
+    without a hash. A malicious release of a build backend, or of one of its own
+    dependencies, would run in the image build, in CI and on the developer machine, outside the
+    lock, its hashes and the release-age cooldown. The exposure from the other two is narrower, in the
+    image build only: a tampered file for the pinned `uv` version, or a moved tag for the
+    Dockerfile frontend image. Fix: pin the backends and `uv` by hash (hashed build constraints,
+    or a hash-checked install) and the frontend image by digest.
+16. **Tracked elsewhere, listed so the re-audit sees them:** the first-org scoping source (§7,
+    #293); the audit-bucket side channel if audit access is ever widened (#284); removal of the
+    verify-only SHA-1 session-cookie fallback (§11a, #351).
 
 ## 13. Keeping this document current
 
@@ -1517,6 +1569,8 @@ method that works (used for the 2026-08-05 pass): three parallel reviewers
 split §1–§5 / §6–§8 / §9–§13, each instructed to open every cited file:line
 and independently re-derive every counting claim, rather than confirming the
 doc's own prose. Findings are then applied as one consolidated pass.
+This section records corrections to the document. A suspected defect in the code goes through
+the private route in `SECURITY.md` and is described here once its fix is published.
 
 **Cryptography inventory (§11a).** Re-derive `docs/security/cbom.cdx.json` from the code, and
 ask the operator to refresh the deployment inventory, after any change to a cryptographic
@@ -1546,7 +1600,15 @@ counting claim from the tree. Cited ranges checked: 81 + 60 + 87 (HOLDS 75 / 58 
 WRONG 5 / 2 / 2, DEAD 0 / 0 / 0). The findings were applied as one consolidated pass (#263). The two
 highest-yield classes this time were counting claims gone stale after later PRs, and mechanisms with
 no entry at all (the `reset-mfa` factor reset in B2, the σ and SME-row caps in B10; both now documented).
-Last full re-audit: 2026-10-23; the next is due 2027-01-23.
+
+**Third full re-audit (2026-12-26).** Same method and split. It was due early: #315 added a
+route-gating dependency (`require_export_role`) in November, which the cadence above makes a
+trigger, and the audit was not run then. 307 cited ranges were opened and 56 counting claims
+re-derived. The corrections in this document were applied as one consolidated pass. The most
+useful classes this time were prose left behind by a later fix (a removed selector still counted, a lookup
+still called unscoped after #292), a memory budget that had gained a term its citation did not cover,
+and build inputs outside the lock (§12 item 15).
+Last full re-audit: 2026-12-26; the next is due 2027-03-26.
 
 **Automated (citation freshness, 2026-10).** The backticked `file:line` citations in this
 document and in `docs/reference/fair-departures-register.md` are compiled by
@@ -1561,7 +1623,7 @@ correct re-cite whose new anchor line held another citation's anchor); and it re
 citation of the same site within one document, so each site is cited once per document and later
 mentions refer back to it in prose. What this pins: the first anchor line of every cited range.
 What it does not: lines inserted, deleted or edited after the anchor inside a range, and where a
-range ends; which occurrence an anchor means when its line recurs in the same file (45 do today;
+range ends; which occurrence an anchor means when its line recurs in the same file (46 do today;
 `--verbose` lists them), so a sibling block inserted, deleted or reordered above such an anchor
 can leave a stale citation green; cited lines swapped or rotated in the code under unchanged
 citations; a stale citation offset by a newly added citation on the moved text (one new citation

@@ -9,11 +9,11 @@ maintained operator-locally.
 
 | # | Layer | Mechanism | Enforcement point |
 |---|---|---|---|
-| 1 | Dependency integrity | `uv.lock` pins every package by exact version + sha256 hash; `uv lock --check` fails the gate on pyproject/lock drift | local gate + CI `gate` job |
+| 1 | Dependency integrity | `uv.lock` pins every run-time and dev package by exact version + sha256 hash (the first-party packages' build backends and the image's `uv` installer are outside it: `docs/security/threat-model.md` §12 item 15); `uv lock --check` fails the gate on pyproject/lock drift | local gate + CI `gate` job |
 | 2 | Dependency vulns (SCA) | `dependency-review-action` on PRs (delta, severity-based) + Dependabot alerts (standing tree) + `pip-audit` in the local gate (queries the PyPI vulnerability service; fixability-based) | PR checks + Security tab + pre-push |
 | 3 | CI/build hardening | `ci.yml`'s `gate` job runs `scripts/run_local_gate.py` verbatim, so CI cannot drift from the local authority; every `uses:` is SHA-pinned with a version comment; top-level `permissions: contents: read` | GitHub Actions |
 | 4 | Build/release transparency | Docker base image digest-pinned (both stages); CycloneDX SBOM generated from `uv.lock` on every `main` push, uploaded as a sha-keyed artifact | CI + `Dockerfile` |
-| 5 | First-party SAST | `ruff check --select S` in the local gate, re-checked by the named blocking `sast` CI job (`ruff check --select S` — same tool + same pyproject config, so findings cannot diverge); `zizmor` lints the workflows; CodeQL (`python`) advisory on PRs + weekly cron | gate + `ci-success` + Security tab |
+| 5 | First-party SAST | `ruff check --select S` in the local gate, re-checked by the named blocking `sast` CI job (`ruff check --select S` — same tool + same pyproject config, so findings cannot diverge); `zizmor` lints the workflows; CodeQL (Python, JavaScript and the workflows) advisory on PRs, pushes to `main` and a weekly run | gate + `ci-success` + Security tab |
 | 6 | Outbound-leak control | gitleaks (staged at commit; full-history at push via a dedicated pre-push hook; full-history again in CI) + a tracked-path denylist (`scripts/lint_tracked_paths.py`) independent of content scanning | pre-commit / pre-push / CI `secrets` |
 
 This is the standard GitHub-native toolkit, wired so the local gate stays the
