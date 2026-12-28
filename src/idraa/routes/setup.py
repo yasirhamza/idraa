@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idraa.app import templates
+from idraa.db import SETUP_LOCK_KEY, acquire_write_lock
 from idraa.models.enums import IndustryType, OrganizationSize, UserRole
 from idraa.models.organization import Organization
 from idraa.models.user import User
@@ -66,13 +67,18 @@ async def setup_post(
     password: str = Form(..., min_length=8, max_length=1024),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
+    # Once setup is done this route only reads: an anonymous POST must not queue
+    # for the single writer (and hold a pool connection while it waits). The
+    # rollback ends the read so the lock below starts its own transaction.
+    if await _has_any_user(db):
+        return RedirectResponse("/", status_code=303)
+    await db.rollback()
+
     # Bootstrap race: two concurrent setup POSTs could both pass _has_any_user
-    # before either commits, minting two admin users. SERIALIZABLE isolation
-    # makes SQLite's BEGIN IMMEDIATE fire (the second POST blocks until the
-    # first commits, then re-reads _has_any_user and sees count > 0). Postgres
-    # raises SerializationFailure on conflict — surfaces as a 500 for the
-    # loser, which is the correct "try again" signal for a bootstrap flow.
-    await db.connection(execution_options={"isolation_level": "SERIALIZABLE"})
+    # before either commits, minting two organizations and two admins. Take the
+    # write lock BEFORE the count: the loser waits for the winner's commit, then
+    # reads count > 0 and is redirected like any later visitor.
+    await acquire_write_lock(db, key=SETUP_LOCK_KEY)
 
     if await _has_any_user(db):
         return RedirectResponse("/", status_code=303)

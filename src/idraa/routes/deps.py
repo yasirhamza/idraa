@@ -211,11 +211,15 @@ def safe_next(raw: str | None) -> str:
     with a single ``/`` and NOT with ``//`` or ``/\\`` (browsers normalize a
     leading backslash to a forward slash for special schemes, so ``/\\evil``
     is an equivalent protocol-relative open-redirect vector to ``//evil``).
+    Control characters are refused anywhere in the value: URL parsers drop tab,
+    LF and CR, so ``/<tab>/evil`` would become ``//evil`` in the browser.
     Anything else falls back to ``/``.
     """
-    if raw and raw.startswith("/") and raw[1:2] not in ("/", "\\"):
-        return raw
-    return "/"
+    if not raw or not raw.startswith("/") or raw[1:2] in ("/", "\\"):
+        return "/"
+    if any(ch < " " or ch == "\x7f" for ch in raw):
+        return "/"
+    return raw
 
 
 def _step_up_next(request: Request) -> str:

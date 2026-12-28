@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 from unittest.mock import patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -241,3 +242,21 @@ def test_only_the_401_gets_headers_from_the_pre_gate() -> None:
     health = client.get("/healthz")
     assert health.status_code == 200
     assert "x-frame-options" not in health.headers
+
+
+@pytest.mark.parametrize(
+    ("user", "password"), [("é", "hunter2"), ("admin", "pässword"), ("管理", "密码")]
+)
+def test_middleware_rejects_non_ascii_credentials_with_401(user: str, password: str) -> None:
+    """compare_digest raises TypeError on non-ASCII str, which surfaced as a 500."""
+    client = TestClient(_build_app(user="admin", password="hunter2"), raise_server_exceptions=False)
+    r = client.get("/scenarios", headers={"Authorization": _basic(user, password)})
+    assert r.status_code == 401
+
+
+def test_middleware_accepts_a_configured_non_ascii_password() -> None:
+    client = TestClient(
+        _build_app(user="admin", password="pässword"), raise_server_exceptions=False
+    )
+    r = client.get("/scenarios", headers={"Authorization": _basic("admin", "pässword")})
+    assert r.status_code == 200

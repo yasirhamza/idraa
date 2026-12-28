@@ -255,5 +255,13 @@ def sign_count_ok(stored: int, new: int) -> bool:
 
 
 def parse_raw_id(credential: dict[str, Any] | str) -> bytes:
+    """Decode ``rawId``; raises ``ValueError`` when it is not a string or cannot be decoded.
+
+    The decoder ignores ASCII characters outside the alphabet, so such a value is
+    looked up and refused as an unknown credential.
+    """
     parsed = json.loads(credential) if isinstance(credential, str) else credential
-    return base64url_to_bytes(parsed["rawId"])
+    raw_id = parsed["rawId"]
+    if not isinstance(raw_id, str):
+        raise ValueError("rawId must be a string")
+    return base64url_to_bytes(raw_id)

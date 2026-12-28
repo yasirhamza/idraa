@@ -387,7 +387,11 @@ async def login_passkey_verify(
     if not isinstance(credential, dict) or not credential.get("rawId"):
         await register_failed_source(db, source)
         return _json_err("malformed credential")
-    raw_id = webauthn_service.parse_raw_id(credential)
+    try:
+        raw_id = webauthn_service.parse_raw_id(credential)
+    except ValueError:
+        await register_failed_source(db, source)
+        return _json_err("malformed credential")
     cred = (
         (
             await db.execute(

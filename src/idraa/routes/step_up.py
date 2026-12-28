@@ -254,8 +254,13 @@ async def step_up_passkey_verify(
         return _json_err("challenge expired")
     credential = payload.get("credential")
     if not isinstance(credential, dict) or not credential.get("rawId"):
+        await _audit_failure("malformed credential")
         return _json_err("malformed credential")
-    raw_id = webauthn_service.parse_raw_id(credential)
+    try:
+        raw_id = webauthn_service.parse_raw_id(credential)
+    except ValueError:
+        await _audit_failure("malformed credential")
+        return _json_err("malformed credential")
     # OWNERSHIP CHECK (security invariant #1): only the CURRENT user's
     # credential may satisfy step-up — filter by user_id in the query so
     # another user's passkey is "unknown" before any crypto runs.

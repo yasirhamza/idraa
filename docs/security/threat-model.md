@@ -121,7 +121,7 @@ docstring).
   the middleware is a pure no-op (`uat_basic_auth.py:93-94`) — this boundary
   doesn't exist outside the hosted UAT runtime. When set, every request
   without a valid `Authorization: Basic` header 401s
-  (`_check_auth`, `uat_basic_auth.py:115-149`), except the exact paths in
+  (`_check_auth`, `uat_basic_auth.py:115-153`), except the exact paths in
   `EXEMPT_PATHS` (`uat_basic_auth.py:34-49` — `/healthz` plus enumerated PWA install assets),
   and only for `GET`/`HEAD` on those paths (`uat_basic_auth.py:90`) — a guard against a future
   POST handler on one of those paths silently inheriting an unauthenticated
@@ -138,7 +138,7 @@ docstring).
   refuses to boot. Unset stays allowed (self-hosted, no pre-gate).
 - **S (timing)**: `secrets.compare_digest` on both user and password,
   assigned to locals and AND-ed at the end rather than short-circuited
-  (`uat_basic_auth.py:147-149`) — the docstring explains the short-circuit
+  (`uat_basic_auth.py:149-153`) — the docstring explains the short-circuit
   form would leak "wrong user" vs. "wrong password" via response timing.
 - **Residual risk**: single shared credential (not per-user), by design for a UAT gate —
   compromise exposes the instance only to the inner (still-intact) session auth. Guesses are not
@@ -254,6 +254,14 @@ docstring).
   to the same dedicated pool. A lost claim audits `user.recovery_code_claim_lost`
   (§11) and rejects; the caller additionally audits `user.login_mfa_failed` /
   `user.step_up_failed`, so a lost claim emits TWO rows by design.
+- **S (malformed passkey id, 2026-12):** a `rawId` that cannot be decoded is refused with a
+  400 before any lookup. The login route counts it toward the per-source throttle
+  (`routes/auth.py:391-394`), the step-up route audits it (`routes/step_up.py:260-263`); before
+  this it was an uncounted 500.
+- **S (open redirect):** every `next` target passes `safe_next` (`routes/deps.py:207-222`), which
+  accepts only a same-origin absolute path. It refuses `//`, `/\` and, since 2026-12, any ASCII control
+  character: URL parsers drop tab, LF and CR, so `/<tab>/host` reached the passkey step-up
+  script's `window.location.assign` as `//host`.
 - **S/E (first-run bootstrap)**: while no user exists, `setup_guard` (§6) sends every
   non-allowlisted request to `/setup`, and `POST /setup` creates the organization, the first
   ADMIN and a logged-in session for whoever submits it first; no credential is checked, by
@@ -374,13 +382,13 @@ docstring).
 
 - **E**: `StepUpCategory` = `EXPORTS | DESTRUCTIVE | ADMIN | CREDENTIALS`
   (`models/enums.py:15-19`). `require_step_up(category)`
-  (`routes/deps.py:244-280`) 401s if unauthenticated, else requires
+  (`routes/deps.py:248-284`) 401s if unauthenticated, else requires
   `now - session.reauthenticated_at <= effective_step_up_window()` (default
   600s, `config.py:372`; per-category admin override,
   `services/security_settings.py:146-188`). **43** real call sites (37 as of
   the 2026-08-05 re-derivation; +6 from finding B2 on 2026-08-09; the first-ever sweep
   said "~40 / 16 exports" by counting a docstring example at
-  `routes/deps.py:250` and a prose mention at
+  `routes/deps.py:254` and a prose mention at
   `routes/scenario_export_routes.py:20` as call sites): **14** exports, 9
   destructive (7 deletes, overlay deactivate, run sample purge), **14** admin/user-mgmt (7 in
   `routes/users.py:110,160,256,376,467,510,557`, 1 in
@@ -388,7 +396,7 @@ docstring).
   `POST /fx-rates`, and the four admin-only SME-directory mutations
   new/edit/archive/unarchive), 6 credential changes
   (`routes/mfa.py:96,136,190,232,259,337`). Re-verification
-  (`routes/step_up.py:90-332`) is throttled per route (§3 D/brute-force; five failed attempts there
+  (`routes/step_up.py:90-337`) is throttled per route (§3 D/brute-force; five failed attempts there
   also lock `/login`, which the passkey route avoids on purpose) and stamps `reauthenticated_at`;
   login itself counts as a re-auth (`create_session`, `services/auth.py:334`).
 - **Finding B1 — the settings write is never disarmed (2026-09).** The global
@@ -397,7 +405,7 @@ docstring).
   them, so one fresh write could previously switch step-up off for good —
   every later write, including re-arming it, passed with any stale admin
   cookie. That route alone is wired `require_step_up(ADMIN, unconditional=True)`
-  (`routes/settings.py:172-177`, `routes/deps.py:273-276`): it ignores both
+  (`routes/settings.py:172-177`, `routes/deps.py:277-280`): it ignores both
   switches and checks freshness against `settings_write_step_up_window()`
   (`services/security_settings.py`) — the env default (600 s floor when the env
   opts out), which a configured window can only TIGHTEN (`min`), so neither the
@@ -437,11 +445,16 @@ docstring).
   handlers across `routes/*.py` (every one a POST: no PUT/PATCH/DELETE route exists;
   re-derived 2026-12-26) were diffed against an auth dependency; the 6 unguarded are the
   pre-authentication login POSTs (`routes/auth.py:129,274,360,368`) plus
-  `POST /logout` (`routes/auth.py:472-476`, takes `user: User | None =
+  `POST /logout` (`routes/auth.py:476-480`, takes `user: User | None =
   Depends(current_user)` — no-op on an already-logged-out session, correct
-  by design) and `/setup` (`routes/setup.py:58`), whose only first-run check is its own
-  `_has_any_user` re-check (`routes/setup.py:77-78`): the outer `setup_guard`
+  by design) and `/setup` (`routes/setup.py:59`), whose only first-run check is its own
+  `_has_any_user` re-check (`routes/setup.py:83-84`): the outer `setup_guard`
   (`app.py:1248-1282`) allowlists `/setup` (`app.py:851-854`) and never blocks it.
+  That re-check and the insert are serialised by `acquire_write_lock` (`db.py:163`), taken
+  before the deciding count, so of two simultaneous submissions one creates the organization and admin
+  and the other is redirected (or, if its wait exceeds `sqlite_busy_timeout_ms`, gets an error
+  and creates nothing). A request that arrives once a user exists takes no lock. Before 2026-12 both could succeed on SQLite, because SQLAlchemy's
+  `SERIALIZABLE` option takes no write lock there.
 - **Doc-drift flag — RESOLVED 2026-08-05**: `CLAUDE.md`'s scope-discipline
   section named three roles ("analyst / reviewer / admin"); the code has
   four. `VIEWER` is named in **7** read-only routes (9 until #315 moved the two
@@ -564,10 +577,10 @@ docstring).
     same line as the call — the checker enforces a non-empty reason):
     6 sites rebinding the *current session's own* `user.id` across a
     detached-instance boundary (`routes/mfa.py:148,198,270,348`,
-    `routes/step_up.py:103,313`); 3 sites resolving a user id from a
+    `routes/step_up.py:103,318`); 3 sites resolving a user id from a
     source that's already unforgeable — a server-signed pending-MFA
     cookie (`routes/auth.py:301`) and an already-verified WebAuthn
-    credential's owner (`routes/auth.py:422,437` — the B5 replay-audit lookup
+    credential's owner (`routes/auth.py:426,441` — the B5 replay-audit lookup
     and login); 2 sites in
     `services/retention.py:195,237` that are a system-wide background
     sweep by design (iterates every org's rows on a schedule, not a
@@ -625,7 +638,7 @@ docstring).
   runs 3, users 3, six more with 1–2 each) scope by `select(Organization).first()` — the
   first org row, no ORDER BY (`services/org.py:25-33`) — not by the caller's
   `user.organization_id`. Correct only while exactly one org exists (the sole constructor is
-  `/setup`, `routes/setup.py:106`); all of them pass the checker. Any
+  `/setup`, `routes/setup.py:112`); all of them pass the checker. Any
   multi-tenancy work must replace them, and the three unscoped report selects above, first.
 - **Threat Agent Library canonical catalog is deliberately NOT org-scoped
   (2026-10-01):** `ThreatCommunity` (`models/threat_community.py`) has no
@@ -1517,7 +1530,7 @@ watching:
 13. ~~**WebAuthn login: an inactive user's passkey use leaves no audit row (C3 in
     GHSA-46jj-823j-mjj9).**~~ — **CLOSED 2026-12.** `login_passkey_verify` still writes
     `sign_count`/`last_used_at` before its active-user check; the inactive branch
-    (`routes/auth.py:434-453`) now also writes a `user.login_passkey_inactive` row (§11) when
+    (`routes/auth.py:438-457`) now also writes a `user.login_passkey_inactive` row (§11) when
     the credential's owner exists, pinned by `tests/integration/test_login_passkey.py`. The
     counter still advances for an inactive account (the request-end commit persists it).
     Accepted: the assertion did verify, the account is already inactive, and the advance only

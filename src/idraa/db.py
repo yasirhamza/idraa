@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -154,3 +154,38 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         except Exception:
             await session.rollback()
             raise
+
+
+# PostgreSQL advisory-lock key for the /setup check-then-create.
+SETUP_LOCK_KEY = 0
+
+
+async def acquire_write_lock(db: AsyncSession, *, key: int) -> None:
+    """Take a transaction-scoped exclusive lock BEFORE a check-then-write read.
+
+    Two concurrent requests that read a count and then write can both see "no
+    conflict" and both write. The lock must come before the read.
+
+    ``execution_options={"isolation_level": "SERIALIZABLE"}`` does not do this on
+    SQLite: SQLAlchemy maps it to ``PRAGMA read_uncommitted`` and the transaction
+    stays deferred, so no write lock exists until the first INSERT.
+
+    SQLite: any UPDATE starts the write transaction, so one that matches no rows is
+    a pure lock. The loser waits (bounded by ``PRAGMA busy_timeout``) until the
+    winner commits, then reads the winner's row. Postgres:
+    ``pg_advisory_xact_lock`` blocks the loser and is released at COMMIT; ``key``
+    namespaces it and is unused on SQLite. The re-read is fresh only at READ
+    COMMITTED, PostgreSQL's default; the app sets no other level.
+
+    The lock is held until the session commits or rolls back; under ``get_db`` that
+    is after any ``BackgroundTasks``, so commit before scheduling one that writes.
+    If the wait exceeds ``busy_timeout``, SQLite raises ``OperationalError`` and the
+    caller has written nothing.
+
+    Call this as the FIRST statement of the transaction: SQLite refuses to upgrade
+    a stale read transaction with an immediate ``SQLITE_BUSY``.
+    """
+    if db.get_bind().dialect.name == "sqlite":
+        await db.execute(text("UPDATE users SET id = id WHERE 1 = 0"))
+    else:
+        await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
